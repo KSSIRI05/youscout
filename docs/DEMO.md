@@ -24,7 +24,10 @@ python scripts/prepare-video-aws.py
 docker compose -f infra/compose/compose.yml -f infra/compose/compose.kafka.yml -f infra/compose/compose.worker.yml -f infra/compose/compose.processing.yml -f infra/compose/compose.video-aws.yml -f infra/compose/compose.processing-aws.yml --profile video --profile worker --profile feed up -d --build --wait --wait-timeout 600
 python scripts/apply-keycloak.py
 python scripts/demo-e2e.py
+python scripts/smoke-social-video.py
 ```
+
+`smoke-social-video.py` complète la démonstration sur une vidéo publiée avec trois comptes temporaires : profil d'un autre compte (U04), description, hashtag et compétence (U07/U08), réponse (U12), suppression par le propriétaire de la vidéo (U13), note modifiée (U15), signalements (U16/U17), file et décisions d'administration (A03/A04). Résultats : [validation du 22 novembre 2026](validation/functional-2026-11-22.md).
 
 `prepare-video-aws.py` écrit des identifiants temporaires (environ une heure) dans `infra/compose/.aws`, ignoré par Git ; le relancer avant expiration. Le rôle `YouScoutVideo` doit disposer de `s3:DeleteObject` ([infra/iam/VIDEO.md](../infra/iam/VIDEO.md)) pour l'étape 7.
 

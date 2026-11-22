@@ -113,11 +113,69 @@ def worker_state(video_id):
                (SELECT count(*) FROM worker_outbox WHERE video_id = '{video_id}');""")
 
 
-def main():
+def aws_settings():
+    """Profil Terraform (lecture et nettoyage S3) et bucket de la pile locale."""
     values = local_values()
     aws = shutil.which("aws") or str(Path.home() / "AppData/Local/Programs/Amazon/AWSCLIV2/aws.exe")
     bucket = values.get("VIDEO_S3_BUCKET", "youscout-014663857971-dev-videos")
-    aws_base = [aws, "--profile", "youscout-terraform", "--region", values.get("VIDEO_S3_REGION", "us-east-1"), "--no-cli-pager"]
+    return [aws, "--profile", "youscout-terraform", "--region", values.get("VIDEO_S3_REGION", "us-east-1"), "--no-cli-pager"], bucket
+
+
+def upload_clip(token, idempotency, metadata):
+    """Génère un clip de 3 s, l'envoie par PUT signé et confirme l'upload ; renvoie l'identifiant de la vidéo."""
+    with tempfile.TemporaryDirectory(prefix="youscout-demo-") as directory:
+        clip = Path(directory) / "clip.mp4"
+        run([shutil.which("ffmpeg") or "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+             "testsrc2=size=320x240:rate=24", "-t", "3", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-y", str(clip)])
+        status, ticket = http("POST", "/v1/videos/uploads", token,
+                              {**metadata, "contentType": "video/mp4", "sizeBytes": clip.stat().st_size},
+                              {"Idempotency-Key": idempotency})
+        assert status == 201, f"Upload ticket refused ({status})"
+        video_id = str(uuid.UUID(ticket["id"]))
+        try:
+            put = urllib.request.Request(ticket["upload"]["url"], data=clip.read_bytes(), headers=ticket["upload"]["headers"], method="PUT")
+            with urllib.request.urlopen(put, timeout=30) as response:
+                assert response.status == 200
+        except Exception:
+            raise RuntimeError("S3 PUT failed (signed URL omitted).") from None
+    status, confirmation = http("POST", f"/v1/videos/{video_id}/complete", token)
+    assert status == 200 and confirmation["status"] == "UPLOADED"
+    return video_id
+
+
+def wait_ready(token, video_id):
+    def ready():
+        status, details = http("GET", f"/v1/videos/{video_id}", token)
+        if status == 200 and details["processingStatus"] == "FAILED":
+            raise RuntimeError(f"Processing failed: {details['errorCode']}")
+        return status == 200 and details["processingStatus"] == "READY"
+    wait(ready, "processing READY")
+
+
+def remove_video_data(video_id, idempotency):
+    """Retire les objets S3 restants (clés vérifiées) et les lignes de la vidéo dans chaque base."""
+    uuid.UUID(video_id)
+    aws_base, bucket = aws_settings()
+    listed = run([*aws_base, "s3api", "list-objects-v2", "--bucket", bucket, "--prefix", f"processed/{video_id}/",
+                  "--query", "Contents[].Key", "--output", "json"], check=False)
+    leftovers = [f"videos/{video_id}/source", *(json.loads(listed or "null") or [])]
+    for key in leftovers:
+        if key.startswith("processed/") and not re.fullmatch(rf"processed/{video_id}/[0-9a-f-]{{36}}/(video\.mp4|thumbnail\.jpg)", key):
+            raise RuntimeError("Cleanup refused an unexpected S3 key.")
+        run([*aws_base, "s3api", "delete-object", "--bucket", bucket, "--key", key], check=False)
+    mongo(f'db.videos.deleteOne({{_id: "{video_id}", idempotencyKey: "{idempotency}"}}); db.video_outbox.deleteMany({{aggregateId: "{video_id}"}}); '
+          f'db.processing_result_inbox.deleteMany({{videoId: "{video_id}"}}); print("ok");')
+    sql("worker-db", "youscout_media_worker", f"DELETE FROM video_deletions WHERE video_id = '{video_id}'; "
+        f"DELETE FROM processing_attempts WHERE video_id = '{video_id}'; DELETE FROM processing_jobs WHERE video_id = '{video_id}';")
+    sql("feed-db", "youscout_feed", f"DELETE FROM feed_entries WHERE video_id = '{video_id}'; "
+        f"DELETE FROM feed_deleted_videos WHERE video_id = '{video_id}'; DELETE FROM feed_event_inbox WHERE video_id = '{video_id}';")
+    sql("social-db", "youscout_social", f"DELETE FROM video_likes WHERE video_id = '{video_id}'; "
+        f"DELETE FROM video_comments WHERE video_id = '{video_id}';")
+
+
+def main():
+    values = local_values()
+    aws_base, bucket = aws_settings()
     video_id = None
     idempotency = str(uuid.uuid4())
 
@@ -136,32 +194,11 @@ def main():
 
     try:
         step("2. Upload d'un clip vers le bucket S3 privé")
-        with tempfile.TemporaryDirectory(prefix="youscout-demo-") as directory:
-            clip = Path(directory) / "clip.mp4"
-            run([shutil.which("ffmpeg") or "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
-                 "testsrc2=size=320x240:rate=24", "-t", "3", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-y", str(clip)])
-            status, ticket = http("POST", "/v1/videos/uploads", token,
-                                  {"title": "Démo YouScout", "contentType": "video/mp4", "sizeBytes": clip.stat().st_size, "skillIds": [skill_id]},
-                                  {"Idempotency-Key": idempotency})
-            assert status == 201, f"Upload ticket refused ({status})"
-            video_id = str(uuid.UUID(ticket["id"]))
-            try:
-                put = urllib.request.Request(ticket["upload"]["url"], data=clip.read_bytes(), headers=ticket["upload"]["headers"], method="PUT")
-                with urllib.request.urlopen(put, timeout=30) as response:
-                    assert response.status == 200
-            except Exception:
-                raise RuntimeError("S3 PUT failed (signed URL omitted).") from None
-        status, confirmation = http("POST", f"/v1/videos/{video_id}/complete", token)
-        assert status == 200 and confirmation["status"] == "UPLOADED"
+        video_id = upload_clip(token, idempotency, {"title": "Démo YouScout", "skillIds": [skill_id]})
         ok(f"video {video_id[:8]}… uploaded with a signed PUT and confirmed (UPLOADED).")
 
         step("3. Transcodage par le worker (FFmpeg) et retour du résultat via Kafka")
-        def ready():
-            status, details = http("GET", f"/v1/videos/{video_id}", token)
-            if status == 200 and details["processingStatus"] == "FAILED":
-                raise RuntimeError(f"Processing failed: {details['errorCode']}")
-            return status == 200 and details["processingStatus"] == "READY"
-        wait(ready, "processing READY")
+        wait_ready(token, video_id)
         _, details = http("GET", f"/v1/videos/{video_id}", token)
         ok(f"READY: {details['width']}x{details['height']}, {details['durationMillis']} ms; MP4 and thumbnail written to S3.")
 
@@ -228,23 +265,7 @@ def main():
         print("\nDEMO COMPLETE: every step of the MVP flow passed.", flush=True)
     finally:
         if video_id:
-            uuid.UUID(video_id)
-            # Les objets S3 restants (si une étape a échoué avant la suppression) sont retirés, clés vérifiées.
-            listed = run([*aws_base, "s3api", "list-objects-v2", "--bucket", bucket, "--prefix", f"processed/{video_id}/",
-                          "--query", "Contents[].Key", "--output", "json"], check=False)
-            leftovers = [f"videos/{video_id}/source", *(json.loads(listed or "null") or [])]
-            for key in leftovers:
-                if key.startswith("processed/") and not re.fullmatch(rf"processed/{video_id}/[0-9a-f-]{{36}}/(video\.mp4|thumbnail\.jpg)", key):
-                    raise RuntimeError("Cleanup refused an unexpected S3 key.")
-                run([*aws_base, "s3api", "delete-object", "--bucket", bucket, "--key", key], check=False)
-            mongo(f'db.videos.deleteOne({{_id: "{video_id}", idempotencyKey: "{idempotency}"}}); db.video_outbox.deleteMany({{aggregateId: "{video_id}"}}); '
-                  f'db.processing_result_inbox.deleteMany({{videoId: "{video_id}"}}); print("ok");')
-            sql("worker-db", "youscout_media_worker", f"DELETE FROM video_deletions WHERE video_id = '{video_id}'; "
-                f"DELETE FROM processing_attempts WHERE video_id = '{video_id}'; DELETE FROM processing_jobs WHERE video_id = '{video_id}';")
-            sql("feed-db", "youscout_feed", f"DELETE FROM feed_entries WHERE video_id = '{video_id}'; "
-                f"DELETE FROM feed_deleted_videos WHERE video_id = '{video_id}'; DELETE FROM feed_event_inbox WHERE video_id = '{video_id}';")
-            sql("social-db", "youscout_social", f"DELETE FROM video_likes WHERE video_id = '{video_id}'; "
-                f"DELETE FROM video_comments WHERE video_id = '{video_id}';")
+            remove_video_data(video_id, idempotency)
             print("Demo data removed from MongoDB, PostgreSQL and S3; Kafka keeps its records until retention expires.", flush=True)
 
 

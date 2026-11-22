@@ -16,10 +16,10 @@ Implementation status (2026-11-19): the connected Flutter feed reads Feed pages 
 
 Auth (Keycloak), User, Video, Feed, Interaction, Skill/Hashtag ; Gateway, Kafka, bases, stockage et workers FFmpeg constituent le socle de soutien.
 
-- [ ] U01-U14 : comptes, profils, vidéo galerie/caméra, description/tags/skills, suppression, feed, commentaires/réponses et likes.
-- [ ] U19-U20 : suivre/ne plus suivre utilisateurs et hashtags.
+- [ ] U01-U14 : comptes, profils, vidéo galerie/caméra, description/tags/skills, suppression, feed, commentaires/réponses et likes. Vérifiées sur la pile intégrée avec S3 réel ([validation du 22 novembre 2026](validation/functional-2026-11-22.md)), sauf U02 (connexion Google/Facebook non livrée) et U06 (caméra seulement en mode démo).
+- [x] U19-U20 : suivre/ne plus suivre utilisateurs et hashtags. Vérifiées sur la pile intégrée ([validation du 22 novembre 2026](validation/functional-2026-11-22.md)).
 - [ ] A05 : interface admin minimale pour le catalogue de skills, avec rôle admin. Console React livrée dans `apps/admin` ; le catalogue s'affiche dans le navigateur sur la pile intégrée et le cycle ajout/modification/désactivation est vérifié par API (`smoke-identity.py`). Reste : ce cycle depuis le navigateur.
-- [ ] Feed chronologique avec découverte simple ; fan-out hybride non requis dans cette première livraison.
+- [x] Feed chronologique avec découverte simple ; fan-out hybride non requis dans cette première livraison. Vérifié : une vidéo publiée apparaît dans le fil d'un autre compte sans abonnement ([validation du 22 novembre 2026](validation/functional-2026-11-22.md)).
 - [x] Démontrer connexion -> upload -> transcodage -> publication -> interaction -> suppression. Scénario automatisé : [`scripts/demo-e2e.py`](DEMO.md), réussi sur la pile locale avec S3 réel le 18 novembre 2026.
 - [x] Arrêter un worker et rejouer un événement ; vérifier absence de doublon et état utilisateur cohérent. Étape 6 de la démonstration, réussie le 18 novembre 2026.
 
@@ -28,7 +28,7 @@ Ce MVP sert à valider le socle ; il ne couvre pas encore tout le périmètre pr
 ## Phase 2 : complétude fonctionnelle et modération
 
 - [x] Rating : U15, note de 1 à 5 par compétence, unique par évaluateur, modifiable et retirable ([service](../services/rating/README.md)). `RatingChanged` reste à émettre quand un consommateur existera.
-- [ ] Moderation : U16/U17, A03/A04, état d'application et retrait média/CDN. Livré : signalement des vidéos et commentaires, file d'administration, retrait/rétablissement des vidéos (Video, Feed) et retrait des commentaires, décisions journalisées. Désactivation des comptes (Keycloak, profil, fil) et des hashtags livrée. Reste : service Moderation dédié, masquage des commentaires d'un compte désactivé.
+- [ ] Moderation : U16/U17, A03/A04, état d'application et retrait média/CDN. U16/U17/A03/A04 vérifiées sur la pile intégrée ([validation du 22 novembre 2026](validation/functional-2026-11-22.md)). Livré : signalement des vidéos et commentaires, file d'administration, retrait/rétablissement des vidéos (Video, Feed) et retrait des commentaires, décisions journalisées. Désactivation des comptes (Keycloak, profil, fil) et des hashtags livrée. Reste : service Moderation dédié, masquage des commentaires d'un compte désactivé.
 - [x] User/Chat : U18, blocage effectivement appliqué (fil, likes, commentaires, notes et messages, vérifié auprès de User à chaque écriture) ; U21, persistance, reconnexion et déduplication ([service Chat](../services/chat/README.md)). Restent : état « lu » et événement MessageDelivered ; MessageAccepted alimente Notification.
 - [x] U22 : fermeture de compte orchestrée avec confirmations et rétention définie ([sécurité](SECURITE_ET_MODERATION.md#fermeture-de-compte)). Vérifiée sur la pile intégrée (`scripts/smoke-closure.py`) le 19 novembre 2026. Restent : rétention des sauvegardes, réauthentification récente.
 - [ ] Notification : push optionnel, distinct de la livraison des messages. Livré : [service Notification](../services/notification/README.md) alimenté par User, Video, Social et Chat (outbox), boîte et badge dans Flutter, effacement à la fermeture ; boîte vérifiée sur la pile intégrée (`scripts/smoke-notifications.py`) le 19 novembre 2026. Reste : push FCM sur appareil (projet Firebase, jeton dans Flutter), non vérifié.
@@ -36,7 +36,7 @@ Ce MVP sert à valider le socle ; il ne couvre pas encore tout le périmètre pr
 ## Phase 3 : administration complète puis évolutions
 
 - [x] Admin/Analytics : A01/A02/A06 avec pagination, auteurs et métriques définies. Vérifié sur la pile intégrée : `scripts/smoke-admin.py` (API) et parcours navigateur de la console (2026-11-19 : connexion PKCE, tableau de bord, recherche et liste des comptes, vidéos et commentaires avec auteurs, affichage mobile, déconnexion Keycloak). Limite : l'historique d'activité commence à la rétention Kafka (7 jours).
-- [ ] Vérifier tous les U01-U22 et A01-A06 lors de la validation fonctionnelle.
+- [ ] Vérifier tous les U01-U22 et A01-A06 lors de la validation fonctionnelle. Faite le 22 novembre 2026 ([validation du 22 novembre 2026](validation/functional-2026-11-22.md)) : toutes vérifiées sauf U02 (non livrée), U06 (partielle) et A05 depuis le navigateur.
 - [ ] OpenSearch, feed hybride et métriques d'exposition si besoin confirmé.
 - [ ] Multi-région seulement après décision sur réplication, résidence des données, écritures et conflits.
 
