@@ -1,0 +1,165 @@
+"""Real S3 check of the stories that need a published video: U04, U07, U08, U11-U13, U15-U17, A03 and A04.
+
+An owner, a viewer and an admin are temporary Keycloak accounts. The owner publishes a clip with a skill and a
+hashtag; the viewer reads the owner's profile, comments, is answered, rates the skill and reports the video and a
+comment; the owner deletes an inappropriate comment on their video; the admin sees both reports, removes the
+comment and takes the video down, then restores it.
+
+Prerequisites are those of demo-e2e.py: a valid project AWS session and the stack started with the S3 processing
+extensions (docs/DEMO.md). No token, password, signed URL or AWS identifier is printed; the video, its S3 objects,
+every row it created and the temporary accounts are removed at the end, even after a failure.
+"""
+import importlib.util
+import json
+import secrets
+import uuid
+from keycloak_admin import KeycloakAdmin, ROOT
+
+
+def load(name, file):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / file)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+demo = load("demo_e2e", "demo-e2e.py")
+accounts = load("smoke_accounts", "smoke-accounts.py")
+http, wait, in_feed, sql, step, ok = demo.http, demo.wait, demo.in_feed, demo.sql, demo.step, demo.ok
+
+
+def comments(token, video_id):
+    status, rows = http("GET", f"/v1/social/videos/{video_id}/comments", token)
+    assert status == 200, f"Comments unavailable (HTTP {status})"
+    return {row["id"]: row for row in rows}
+
+
+def open_reports(token, kind):
+    status, page = http("GET", f"/v1/social/admin/reports?type={kind}&status=OPEN", token)
+    assert status == 200, f"Moderation queue unavailable (HTTP {status})"
+    return {item["targetId"]: item for item in page["items"]}
+
+
+def feed_entry(token, video_id):
+    status, page = http("GET", "/v1/feed?offset=0", token)
+    assert status == 200
+    return next((item for item in page["items"] if item["videoId"] == video_id), None)
+
+
+def main():
+    keycloak = KeycloakAdmin()
+    password = "Aa1!" + secrets.token_urlsafe(24)
+    suffix = secrets.token_hex(4)
+    names = {"owner": "social-owner-" + suffix, "viewer": "social-viewer-" + suffix, "moderator": "social-admin-" + suffix}
+    ids, video_id, idempotency = {}, None, str(uuid.uuid4())
+    try:
+        for key, name in names.items():
+            ids[key] = accounts.create_user(keycloak, name, password, "admin" if key == "moderator" else None)
+        tokens = {key: accounts.login(name, password)["access_token"] for key, name in names.items()}
+        owner, viewer, moderator = tokens["owner"], tokens["viewer"], tokens["moderator"]
+        for token in tokens.values():
+            assert http("GET", "/v1/users/me", token)[0] == 200
+        owner_name = "Social Owner " + suffix
+        assert http("PATCH", "/v1/users/me", owner, {"displayName": owner_name, "biography": "Milieu relayeur"})[0] == 200
+
+        status, skills = http("GET", "/v1/skills?limit=1", owner)
+        assert status == 200 and skills["items"], "No active skill in the catalogue"
+        status, hashtags = http("GET", "/v1/hashtags?limit=1", owner)
+        assert status == 200 and hashtags["items"], "No active hashtag in the catalogue"
+        skill_id, hashtag_id = skills["items"][0]["id"], hashtags["items"][0]["id"]
+
+        step("U07/U08. Publication avec description, hashtag et compétence")
+        title = "Contrôle orienté puis passe en profondeur " + suffix
+        video_id = demo.upload_clip(owner, idempotency, {"title": title, "skillIds": [skill_id], "hashtagIds": [hashtag_id]})
+        demo.wait_ready(owner, video_id)
+        status, publication = http("POST", f"/v1/videos/{video_id}/publish", owner)
+        assert status == 200 and publication["publicationStatus"] == "PUBLISHED"
+        wait(lambda: in_feed(viewer, video_id) == 1, "video in the viewer's feed", timeout=60)
+        entry = feed_entry(viewer, video_id)
+        assert entry["title"] == title and entry["ownerSubject"] == ids["owner"]
+        assert skill_id in json.dumps(entry["skills"]) and hashtag_id in json.dumps(entry["hashtags"]), "Skill or hashtag missing from the feed"
+        ok("the viewer's feed shows the published video with its description, skill and hashtag.")
+
+        step("U04. Profil d'un autre utilisateur")
+        status, profile = http("GET", f"/v1/users/{ids['owner']}", viewer)
+        assert status == 200 and profile["displayName"] == owner_name and profile["biography"] == "Milieu relayeur"
+        assert profile["following"] is False and profile["followerCount"] == 0
+        assert http("GET", f"/v1/users/{uuid.uuid4()}", viewer)[0] == 404
+        ok("the viewer reads the owner's public profile; an unknown subject gives 404.")
+
+        step("U11/U12. Commentaire et réponse")
+        status, question = http("POST", f"/v1/social/videos/{video_id}/comments", viewer, {"body": "Belle orientation, quel pied ?"})
+        assert status == 200 and question["parentId"] is None
+        status, answer = http("POST", f"/v1/social/videos/{video_id}/comments", owner, {"body": "Le droit !", "parentId": question["id"]})
+        assert status == 200 and answer["parentId"] == question["id"]
+        assert http("POST", f"/v1/social/videos/{video_id}/comments", viewer, {"body": "Merci", "parentId": answer["id"]})[0] == 400
+        assert set(comments(viewer, video_id)) == {question["id"], answer["id"]}
+        ok("the viewer comments and the owner replies; a reply to a reply is refused (400).")
+
+        step("U13. Le propriétaire supprime un commentaire inapproprié sur sa vidéo")
+        status, rude = http("POST", f"/v1/social/videos/{video_id}/comments", viewer, {"body": "Commentaire déplacé"})
+        assert status == 200
+        assert http("DELETE", f"/v1/social/comments/{rude['id']}", owner)[0] == 204
+        assert rude["id"] not in comments(viewer, video_id)
+        assert http("DELETE", f"/v1/social/comments/{answer['id']}", viewer)[0] == 404
+        ok("the owner deletes another account's comment on their video; the viewer cannot delete the owner's reply.")
+
+        step("U15. Noter une compétence puis modifier la note")
+        assert http("PUT", f"/v1/ratings/videos/{video_id}/skills/{skill_id}", viewer, {"score": 4})[0] == 200
+        status, ratings = http("PUT", f"/v1/ratings/videos/{video_id}/skills/{skill_id}", viewer, {"score": 5})
+        assert status == 200 and ratings["skills"] == [{"skillId": skill_id, "count": 1, "average": 5.0, "myScore": 5}], ratings
+        assert http("PUT", f"/v1/ratings/videos/{video_id}/skills/{skill_id}", owner, {"score": 5})[0] == 403
+        status, seen = http("GET", f"/v1/ratings/videos/{video_id}", owner)
+        assert status == 200 and seen["skills"][0]["count"] == 1 and seen["skills"][0]["myScore"] is None
+        ok("the viewer rates the skill, changes the rating (one rating, average 5); the owner cannot rate their own video.")
+
+        step("U16/U17. Signaler la vidéo et un commentaire")
+        for _ in range(2):
+            assert http("POST", f"/v1/social/videos/{video_id}/reports", viewer, {"reason": "Contenu trompeur"})[0] == 202
+        assert http("POST", f"/v1/social/comments/{question['id']}/reports", owner, {"reason": "Hors sujet"})[0] == 202
+        ok("the video and a comment are reported; a repeated report is accepted without a duplicate.")
+
+        step("A03. File de modération")
+        videos = open_reports(moderator, "VIDEO")
+        assert video_id in videos and videos[video_id]["reportCount"] == 1, "Video report missing or duplicated"
+        assert [r["reason"] for r in videos[video_id]["reports"]] == ["Contenu trompeur"]
+        reported = open_reports(moderator, "COMMENT")
+        assert question["id"] in reported and reported[question["id"]]["commentBody"] == question["body"]
+        assert http("GET", "/v1/social/admin/reports?type=VIDEO", viewer)[0] == 403
+        ok("the admin sees the reported video and comment with their reasons; a player is refused.")
+
+        step("A04. Retrait du commentaire et de la vidéo, puis rétablissement")
+        assert http("POST", f"/v1/social/admin/comments/{question['id']}/remove", moderator, {"note": "smoke"})[0] == 200
+        assert question["id"] not in comments(viewer, video_id)
+        assert http("POST", f"/v1/videos/admin/{video_id}/takedown", moderator, {"note": "smoke"})[0] == 200
+        wait(lambda: in_feed(viewer, video_id) == 0, "video removed from the feed after takedown", timeout=60)
+        # Comme la console : le retrait (Video) est suivi de la décision qui ferme les signalements (Social).
+        status, decision = http("POST", f"/v1/social/admin/reports/VIDEO/{video_id}/decision", moderator, {"decision": "ACTION_TAKEN", "note": "smoke"})
+        assert status == 200 and decision["reportsClosed"] == 1, decision
+        assert video_id not in open_reports(moderator, "VIDEO")
+        assert http("POST", f"/v1/videos/admin/{video_id}/restore", moderator, {"note": "smoke"})[0] == 200
+        wait(lambda: in_feed(viewer, video_id) == 1, "video back in the feed after restore", timeout=60)
+        ok("the admin removes the comment and takes the video down (feed and reports follow), then restores it.")
+        print("\nSOCIAL STORIES COMPLETE: every step passed on the integrated stack with real S3.", flush=True)
+    finally:
+        if video_id:
+            if "owner" in locals().get("tokens", {}):
+                http("DELETE", f"/v1/videos/{video_id}", tokens["owner"])
+            # Les signalements de commentaires référencent video_comments : ils partent avant les commentaires.
+            sql("social-db", "youscout_social", f"DELETE FROM moderation_decisions WHERE target_id = '{video_id}' OR target_id IN "
+                f"(SELECT id FROM video_comments WHERE video_id = '{video_id}'); DELETE FROM comment_reports WHERE comment_id IN "
+                f"(SELECT id FROM video_comments WHERE video_id = '{video_id}'); DELETE FROM video_reports WHERE video_id = '{video_id}';")
+            sql("rating-db", "youscout_rating", f"DELETE FROM skill_ratings WHERE video_id = '{video_id}';")
+            demo.remove_video_data(video_id, idempotency)
+        for user_id in ids.values():
+            uuid.UUID(user_id)
+            try:
+                keycloak.request("DELETE", f"{accounts.REALM}/users/{user_id}")
+            except RuntimeError:
+                pass
+            sql("user-db", "youscout_user", f"DELETE FROM user_profiles WHERE subject = '{user_id}';")
+        print("Temporary accounts, video, S3 objects, comments, reports and ratings removed.", flush=True)
+
+
+if __name__ == "__main__":
+    main()
