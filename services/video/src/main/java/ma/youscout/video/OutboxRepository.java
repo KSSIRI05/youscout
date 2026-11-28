@@ -50,6 +50,8 @@ class OutboxRepository {
                 .append("title", video.getString("title")).append("publishedAt", publishedAt.toString())
                 .append("skills", eventReferences(video, "skills"))
                 .append("hashtags", eventReferences(video, "hashtags"));
+        // Facultatif dans le contrat v2 : absent plutôt que null quand le joueur n'a rien écrit.
+        if (video.getString("description") != null) data.append("description", video.getString("description"));
         insert(videoId, "VideoPublished", envelope(UUID.randomUUID(), "VideoPublished", 2, publishedAt, data),
                 Instant.now());
     }

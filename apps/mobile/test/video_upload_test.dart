@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -73,6 +73,14 @@ class UploadFixture {
   }
 
   VideoUpload controller() => VideoUpload(request: request, put: put);
+}
+
+/// La liste de l'écran est paresseuse : tout le formulaire doit tenir à l'écran.
+void tallView(WidgetTester tester) {
+  tester.view
+    ..devicePixelRatio = 1
+    ..physicalSize = const Size(800, 2000);
+  addTearDown(tester.view.reset);
 }
 
 void main() {
@@ -262,9 +270,112 @@ void main() {
     },
   );
 
+  testWidgets('films, describes and sends a clip from the connected screen', (
+    tester,
+  ) async {
+    tallView(tester);
+    final fixture = UploadFixture();
+    final controller = fixture.controller();
+    final session = ApiFixture().session(FakeAuth());
+    addTearDown(controller.dispose);
+    addTearDown(session.dispose);
+    final sources = <ImageSource>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ConnectedUploadScreen(
+            session: session,
+            upload: controller,
+            recoverVideo: () async => null,
+            pickVideo: (source) async {
+              sources.add(source);
+              return clip();
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Filmer une vidéo'));
+    await tester.pumpAndSettle();
+    expect(sources, [ImageSource.camera]);
+    await tester.enterText(find.byKey(const Key('video-title')), 'Mon clip');
+    await tester.enterText(
+      find.byKey(const Key('video-description')),
+      ' Pied droit\npuis gauche ',
+    );
+    await tester.tap(find.text('Envoyer la vidéo'));
+    await tester.pumpAndSettle();
+    expect(fixture.bodies.first!['description'], 'Pied droit\npuis gauche');
+    expect(fixture.puts, 1);
+  });
+
+  testWidgets('a lost clip is recovered and a camera failure is explained', (
+    tester,
+  ) async {
+    final controller = UploadFixture().controller();
+    final session = ApiFixture().session(FakeAuth());
+    addTearDown(controller.dispose);
+    addTearDown(session.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ConnectedUploadScreen(
+            session: session,
+            upload: controller,
+            recoverVideo: () async => clip(name: 'filmed.mp4'),
+            pickVideo: (_) async => throw Exception('camera denied'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('filmed.mp4'), findsOneWidget);
+    await tester.tap(find.text('Filmer à nouveau'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('La caméra n’est pas disponible'),
+      findsOneWidget,
+    );
+    expect(controller.file!.name, 'filmed.mp4');
+  });
+
+  testWidgets(
+    'desktop platforms offer the gallery only',
+    (tester) async {
+      final controller = UploadFixture().controller();
+      final session = ApiFixture().session(FakeAuth());
+      addTearDown(controller.dispose);
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ConnectedUploadScreen(session: session, upload: controller),
+          ),
+        ),
+      );
+      expect(find.text('Filmer une vidéo'), findsNothing);
+      expect(find.text('Choisir une vidéo'), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  test('refuses an overlong description and omits an empty one', () async {
+    final fixture = UploadFixture();
+    final controller = fixture.controller();
+    addTearDown(controller.dispose);
+    await controller.select(clip());
+    await controller.send('Clip', description: 'x' * 501);
+    expect(controller.error, contains('500'));
+    expect(fixture.paths, isEmpty);
+    await controller.send('Clip', description: '  ');
+    expect(controller.uploaded, isTrue);
+    expect(fixture.bodies.first, isNot(contains('description')));
+  });
+
   testWidgets('connected upload displays confirmed success only after retry', (
     tester,
   ) async {
+    tallView(tester);
     final fixture = UploadFixture()..failComplete = true;
     final controller = fixture.controller();
     final session = ApiFixture().session(FakeAuth());
@@ -276,7 +387,7 @@ void main() {
           body: ConnectedUploadScreen(
             session: session,
             upload: controller,
-            pickVideo: () async => clip(),
+            pickVideo: (_) async => clip(),
           ),
         ),
       ),

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: YouScout Feed API
-  version: 0.1.0
+  version: 0.2.0
   description: Fil des vidéos publiées par la communauté.
 servers:
   - url: http://localhost:8080
@@ -43,6 +43,7 @@ paths:
                       properties:
                         videoId: {type: string, format: uuid}
                         title: {type: string, minLength: 1, maxLength: 150}
+                        description: {type: string, nullable: true, maxLength: 500}
                         publishedAt: {type: string, format: date-time}
                         ownerSubject: {type: string, maxLength: 255, description: Subject du profil public associé à la publication}
                         skills: {type: array, maxItems: 10, items: {$ref: '#/components/schemas/SkillReference'}}

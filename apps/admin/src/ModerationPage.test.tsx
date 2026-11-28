@@ -21,7 +21,7 @@ function backend() {
     "VIDEO:REVIEWED": [], "VIDEO:DISMISSED": [], "COMMENT:REVIEWED": [], "COMMENT:DISMISSED": [],
   };
   const videos: Record<string, AdminVideo> = {
-    v1: { id: "v1", title: "But de la tête", ownerSubject: "player-9", publicationStatus: "PUBLISHED",
+    v1: { id: "v1", title: "But de la tête", description: "Corner rentrant", ownerSubject: "player-9", publicationStatus: "PUBLISHED",
           moderationStatus: "ACTIVE", moderatedBy: null, moderationNote: null },
   };
   const calls: { method: string; path: string; body?: Record<string, unknown> }[] = [];
@@ -65,6 +65,7 @@ it("shows reported videos with their title, owner, count and reasons", async () 
   render(<ModerationPage api={api} open={vi.fn()} />);
   expect(await screen.findByText("But de la tête")).toBeInTheDocument();
   expect(screen.getByText("Propriétaire : player-9")).toBeInTheDocument();
+  expect(screen.getByText("Corner rentrant")).toBeInTheDocument();
   expect(screen.getByText("2 signalements")).toBeInTheDocument();
   expect(screen.getByText("Violence")).toBeInTheDocument();
 });

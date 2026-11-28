@@ -127,6 +127,7 @@ export function ModerationPage({ api, open = (url: string) => window.open(url, "
                 {video?.moderationStatus === "REMOVED" && <span className="badge off">Vidéo retirée</span>}
                 {target.commentRemoved && <span className="badge off">Commentaire retiré</span>}
               </header>
+              {target.type === "VIDEO" && video?.description && <p className="description">{video.description}</p>}
               <p className="muted">
                 {target.type === "VIDEO"
                   ? video && `Propriétaire : ${video.ownerSubject}`

@@ -55,6 +55,17 @@ def exercise(player_token, admin_token):
         assert request("DELETE", follow, player_token)[0] == 204 and request("DELETE", follow, player_token)[0] == 204, "Idempotent unfollow failed"
         status, page = request("GET", "/v1/hashtags/following?limit=100", player_token)
         assert status == 200 and all(item["id"] != tag_id for item in page["items"]), "Unfollow did not persist"
+        # A04 : un hashtag désactivé n'est plus proposé ni suivi ; seul un admin décide, et peut le rétablir.
+        assert request("PUT", follow, player_token)[0] == 204
+        admin_tag = "/v1/hashtags/admin/" + tag_id
+        assert request("PATCH", admin_tag, player_token, {"active": False})[0] == 403, "Player could deactivate a hashtag"
+        assert request("PATCH", admin_tag, admin_token, {"active": False})[0] == 200, "Hashtag deactivation failed"
+        assert request("GET", "/v1/hashtags/" + tag_id, player_token)[0] == 404, "Inactive hashtag remained readable"
+        status, page = request("GET", "/v1/hashtags/following?limit=100", player_token)
+        assert status == 200 and all(item["id"] != tag_id for item in page["items"]), "Inactive hashtag remained followed"
+        assert request("PATCH", admin_tag, admin_token, {"active": True})[0] == 200
+        assert request("GET", "/v1/hashtags/" + tag_id, player_token)[0] == 200, "Hashtag reactivation failed"
+        print("PASS: admin hashtag deactivation hides it from players and is reversible.", flush=True)
         print("PASS: catalogue reads, admin skill lifecycle, hashtag normalization and own follow/unfollow.", flush=True)
     # Nettoie uniquement les UUID créés pendant ce parcours, même si une assertion échoue.
     finally:
@@ -62,7 +73,7 @@ def exercise(player_token, admin_token):
         arguments = []
         if tag_id:
             arguments += ["-v", "tag_id=" + tag_id]
-            statements += ["DELETE FROM hashtag_follows WHERE hashtag_id=:'tag_id'::uuid;", "DELETE FROM hashtags WHERE id=:'tag_id'::uuid;"]
+            statements += ["DELETE FROM hashtag_audit WHERE hashtag_id=:'tag_id'::uuid;", "DELETE FROM hashtag_follows WHERE hashtag_id=:'tag_id'::uuid;", "DELETE FROM hashtags WHERE id=:'tag_id'::uuid;"]
         if skill_id:
             arguments += ["-v", "skill_id=" + skill_id]
             statements += ["DELETE FROM skill_audit WHERE skill_id=:'skill_id'::uuid;", "DELETE FROM skills WHERE id=:'skill_id'::uuid;"]

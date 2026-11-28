@@ -61,6 +61,20 @@ class PublishedVideoDecoderTest {
         assertInvalid(tooMany);
     }
 
+    @Test
+    void acceptsAnOptionalDescriptionAndRejectsInvalidOnes() {
+        assertThat(decoder.decode(videoId.toString(), payload()).description()).isNull();
+        assertThat(decoder.decode(videoId.toString(), described("\"Pied droit\\npuis gauche\"")).description())
+                .isEqualTo("Pied droit\npuis gauche");
+        for (String invalid : new String[]{"null", "12", "\" \"", "\"a\\u0000b\"", "\"" + "x".repeat(501) + "\""})
+            assertInvalid(described(invalid));
+        assertInvalid(payload().replace("\"title\":", "\"s3Key\":\"x\",\"title\":"));
+    }
+
+    private String described(String json) {
+        return payload().replace("\"title\":", "\"description\":" + json + ",\"title\":");
+    }
+
     private String payload() {
         return event.formatted(UUID.randomUUID(), videoId, skillId, hashtagId);
     }

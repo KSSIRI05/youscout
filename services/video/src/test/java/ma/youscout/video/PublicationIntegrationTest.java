@@ -118,6 +118,26 @@ class PublicationIntegrationTest {
         assertThat(body.read("$.skillIds", List.class)).containsExactly(skill.toString());
         assertThat(response.body()).doesNotContain("s3", "bucket", "X-Amz");
     }
+    @Test void descriptionReachesOwnerEventAndAdminAndIsClearedOnDeletion() throws Exception {
+        UUID plain = create("alice", "UPLOADED", "READY"), described = create("alice", "UPLOADED", "READY");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(described.toString())), new org.springframework.data.mongodb.core.query.Update()
+            .set("description", "Pied droit\npuis gauche"), "videos");
+        String alice = oidc.profileToken("alice", null, "alice");
+        publish(plain, alice, null);
+        publish(described, alice, null);
+
+        assertThat(publishedData(plain)).doesNotContainKey("description");
+        assertThat(publishedData(described).getString("description")).isEqualTo("Pied droit\npuis gauche");
+        assertThat(JsonPath.parse(get("/v1/videos/" + described, alice).body()).read("$.description", String.class)).isEqualTo("Pied droit\npuis gauche");
+        assertThat(JsonPath.parse(get("/v1/videos/admin/" + described, oidc.roleToken("admin")).body()).read("$.description", String.class))
+            .isEqualTo("Pied droit\npuis gauche");
+        assertThat(delete(described, alice).statusCode()).isEqualTo(204);
+        assertThat(video(described).get("description")).isNull();
+    }
+    private Document publishedData(UUID id) {
+        return mongo.findOne(Query.query(Criteria.where("aggregateId").is(id.toString()).and("eventType").is("VideoPublished")),
+            Document.class, "video_outbox").get("payload", Document.class).get("data", Document.class);
+    }
     @Test void deletionHidesTheVideoAndRecordsOneEventEvenWhenRepeated() throws Exception {
         UUID id = create("alice", "UPLOADED", "READY");
         String alice = oidc.profileToken("alice", null, "alice");

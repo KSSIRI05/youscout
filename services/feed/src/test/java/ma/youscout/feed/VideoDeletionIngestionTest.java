@@ -62,6 +62,18 @@ class VideoDeletionIngestionTest {
         verify(projection, never()).videosChanged();
     }
 
+    @Test void descriptionIsProjectedReplayedAndConflictChecked() {
+        UUID video = UUID.randomUUID();
+        String event = published(video, "alice").replace("\"title\":", "\"description\":\"Pied droit\",\"title\":");
+        handle(PUBLISHED, video, event);
+        handle(PUBLISHED, video, event);
+        assertThat(store.page(20, 0)).singleElement().extracting(FeedStore.Entry::description).isEqualTo("Pied droit");
+        assertThat(count("feed_rejected_messages")).isZero();
+        handle(PUBLISHED, video, published(video, "alice"));
+        assertThat(jdbc.queryForObject("SELECT reason FROM feed_rejected_messages", String.class)).isNotNull();
+        assertThat(store.page(20, 0)).singleElement().extracting(FeedStore.Entry::description).isEqualTo("Pied droit");
+    }
+
     @Test void otherVideosStayVisible() {
         UUID kept = UUID.randomUUID(), removed = UUID.randomUUID();
         handle(PUBLISHED, kept, published(kept, "alice"));

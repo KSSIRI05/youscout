@@ -397,6 +397,11 @@ class _ConnectedFeedScreenState extends State<ConnectedFeedScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(video.title),
+                if (video.description case final text?)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(text),
+                  ),
                 Text(
                   'Clip de ${nameOf(video.ownerSubject)}',
                   style: Theme.of(context).textTheme.bodySmall,
@@ -692,6 +697,10 @@ class _ConnectedFeedScreenState extends State<ConnectedFeedScreen> {
           ),
         const SizedBox(height: 12),
         Text(video.title, style: Theme.of(context).textTheme.titleMedium),
+        if (video.description case final text?) ...[
+          const SizedBox(height: 4),
+          Text(text, maxLines: 3, overflow: TextOverflow.ellipsis),
+        ],
         if (video.skills.isNotEmpty || video.hashtags.isNotEmpty) ...[
           const SizedBox(height: 8),
           Wrap(

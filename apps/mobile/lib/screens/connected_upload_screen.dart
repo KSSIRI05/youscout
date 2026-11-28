@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../backend/api.dart';
@@ -13,13 +14,17 @@ class ConnectedUploadScreen extends StatefulWidget {
     required this.session,
     this.upload,
     this.pickVideo,
+    this.recoverVideo,
     this.active = true,
     super.key,
   });
   final ConnectedSession session;
   final bool active;
   final VideoUpload? upload;
-  final Future<XFile?> Function()? pickVideo;
+  final Future<XFile?> Function(ImageSource source)? pickVideo;
+
+  /// Vidéo filmée avant qu'Android n'arrête l'application, si elle existe.
+  final Future<XFile?> Function()? recoverVideo;
   @override
   State<ConnectedUploadScreen> createState() => _ConnectedUploadScreenState();
 }
@@ -27,26 +32,59 @@ class ConnectedUploadScreen extends StatefulWidget {
 class _ConnectedUploadScreenState extends State<ConnectedUploadScreen> {
   late final upload = widget.upload ?? VideoUpload.forSession(widget.session);
   late final owner = widget.session.profile?.subject;
+  // Sous la limite de 180 s du worker de traitement.
+  static const maxFilmDuration = Duration(seconds: 170);
   final title = TextEditingController();
+  final description = TextEditingController();
   bool picking = false;
   String? selectionError;
   final Set<String> selectedSkills = {};
   final Set<String> selectedHashtags = {};
 
-  Future<void> pick() async {
+  // image_picker ne filme que sur Android et iOS.
+  bool get canFilm =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  @override
+  void initState() {
+    super.initState();
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) recover();
+  }
+
+  Future<void> recover() async {
+    try {
+      final file = widget.recoverVideo != null
+          ? await widget.recoverVideo!()
+          : (await ImagePicker().retrieveLostData()).file;
+      if (!mounted || file == null || upload.file != null || picking) return;
+      await upload.select(file);
+    } catch (_) {
+      // Rien à reprendre : l'utilisateur peut choisir ou filmer à nouveau.
+    }
+  }
+
+  Future<void> pick(ImageSource source) async {
     setState(() {
       picking = true;
       selectionError = null;
     });
     try {
       final file =
-          await (widget.pickVideo?.call() ??
-              ImagePicker().pickVideo(source: ImageSource.gallery));
+          await (widget.pickVideo?.call(source) ??
+              ImagePicker().pickVideo(
+                source: source,
+                maxDuration: source == ImageSource.camera
+                    ? maxFilmDuration
+                    : null,
+              ));
       if (!mounted || file == null) return;
       await upload.select(file);
       if (mounted) {
         setState(() {
           title.clear();
+          description.clear();
           selectedSkills.clear();
           selectedHashtags.clear();
         });
@@ -56,6 +94,8 @@ class _ConnectedUploadScreenState extends State<ConnectedUploadScreen> {
         setState(
           () => selectionError = e is ApiFailure
               ? e.message
+              : source == ImageSource.camera
+              ? 'La caméra n’est pas disponible ou son accès est refusé. Essaie la galerie.'
               : 'Impossible de lire cette vidéo. Essaie un autre fichier.',
         );
       }
@@ -67,6 +107,7 @@ class _ConnectedUploadScreenState extends State<ConnectedUploadScreen> {
   @override
   void dispose() {
     title.dispose();
+    description.dispose();
     if (widget.upload == null) upload.dispose();
     super.dispose();
   }
@@ -82,6 +123,17 @@ class _ConnectedUploadScreenState extends State<ConnectedUploadScreen> {
           subtitle: 'MP4, WebM ou MOV, 100 Mo maximum.',
         ),
         const SizedBox(height: 20),
+        if (canFilm) ...[
+          ScoutButton(
+            upload.file == null ? 'Filmer une vidéo' : 'Filmer à nouveau',
+            icon: Icons.videocam_outlined,
+            secondary: upload.file != null,
+            onPressed: picking || upload.busy
+                ? null
+                : () => pick(ImageSource.camera),
+          ),
+          const SizedBox(height: 12),
+        ],
         ScoutButton(
           picking
               ? 'Ouverture…'
@@ -90,7 +142,9 @@ class _ConnectedUploadScreenState extends State<ConnectedUploadScreen> {
               : 'Choisir une autre vidéo',
           icon: Icons.video_library_outlined,
           secondary: upload.file != null,
-          onPressed: picking || upload.busy ? null : pick,
+          onPressed: picking || upload.busy
+              ? null
+              : () => pick(ImageSource.gallery),
         ),
         if (selectionError != null)
           Padding(
@@ -129,6 +183,18 @@ class _ConnectedUploadScreenState extends State<ConnectedUploadScreen> {
             enabled: upload.key == null && !upload.busy,
             maxLength: 150,
             decoration: const InputDecoration(labelText: 'Titre de la vidéo'),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const Key('video-description'),
+            controller: description,
+            enabled: upload.key == null && !upload.busy,
+            maxLength: VideoUpload.maxDescription,
+            minLines: 2,
+            maxLines: 5,
+            decoration: const InputDecoration(
+              labelText: 'Description (facultative)',
+            ),
           ),
           const SizedBox(height: 8),
           Text('Compétences', style: Theme.of(context).textTheme.titleSmall),
@@ -235,6 +301,7 @@ class _ConnectedUploadScreenState extends State<ConnectedUploadScreen> {
                   ? null
                   : () => upload.send(
                       title.text,
+                      description: description.text,
                       skillIds: selectedSkills.toList(),
                       hashtagIds: selectedHashtags.toList(),
                     ),
@@ -243,7 +310,7 @@ class _ConnectedUploadScreenState extends State<ConnectedUploadScreen> {
         ],
         const SizedBox(height: 24),
         Text(
-          'La vidéo est conservée dans le stockage privé de ton compte. Le titre, les compétences et les hashtags sélectionnés seront enregistrés à la publication.',
+          'La vidéo est conservée dans le stockage privé de ton compte. Le titre, la description, les compétences et les hashtags sélectionnés seront enregistrés à la publication.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         PrivateVideoLibrary(

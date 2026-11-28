@@ -98,6 +98,15 @@ class UploadIntegrationTest {
         assertThat(count()).isEqualTo(1);
     }
 
+    @Test void descriptionIsPartOfTheIdempotentRequest() throws Exception {
+        String key = key(), described = INPUT.replace("}", ",\"description\":\"Pied droit\"}");
+        assertThat(post(described, key, "alice").statusCode()).isEqualTo(201);
+        assertThat(post(described, key, "alice").statusCode()).isEqualTo(200);
+        assertThat(post(described.replace("droit", "gauche"), key, "alice").statusCode()).isEqualTo(409);
+        assertThat(post(INPUT, key, "alice").statusCode()).isEqualTo(409);
+        assertThat(count()).isEqualTo(1);
+    }
+
     @Test void retryAfterDeletionCannotMintAnotherUploadUrl() throws Exception {
         String key = key();
         String id = JsonPath.parse(post(INPUT, key, "alice").body()).read("$.id", String.class);

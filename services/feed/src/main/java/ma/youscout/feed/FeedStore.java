@@ -12,10 +12,11 @@ import org.springframework.transaction.annotation.Transactional;
 /** L'inbox et la projection empêchent les rediffusions de créer plusieurs entrées publiques. */
 @Repository
 class FeedStore {
-    private record Existing(String ownerSubject, String title, Timestamp publishedAt, String skills, String hashtags) {}
-    record Entry(UUID videoId, String title, java.time.Instant publishedAt, String ownerSubject, JsonNode skills, JsonNode hashtags) {
+    private record Existing(String ownerSubject, String title, Timestamp publishedAt, String skills, String hashtags, String description) {}
+    record Entry(UUID videoId, String title, java.time.Instant publishedAt, String ownerSubject, JsonNode skills, JsonNode hashtags,
+                 String description) {
         Entry(UUID videoId, String title, java.time.Instant publishedAt) {
-            this(videoId, title, publishedAt, "", JsonMapper.builder().build().createArrayNode(), JsonMapper.builder().build().createArrayNode());
+            this(videoId, title, publishedAt, "", JsonMapper.builder().build().createArrayNode(), JsonMapper.builder().build().createArrayNode(), null);
         }
     }
     private final JdbcTemplate jdbc;
@@ -27,7 +28,7 @@ class FeedStore {
     List<Entry> page(int limit, int offset, List<String> owners, List<String> excludedOwners) {
         if (owners != null && owners.isEmpty()) return List.of();
         // Une vidéo retirée par la modération reste projetée mais n'est plus servie.
-        StringBuilder sql = new StringBuilder("SELECT video_id, title, published_at, owner_subject, skills::text, hashtags::text FROM feed_entries"
+        StringBuilder sql = new StringBuilder("SELECT video_id, title, published_at, owner_subject, skills::text, hashtags::text, description FROM feed_entries"
             + " WHERE NOT EXISTS (SELECT 1 FROM feed_moderation m WHERE m.video_id = feed_entries.video_id AND m.removed)");
         var args = new java.util.ArrayList<Object>();
         boolean hasPredicate = true;
@@ -50,7 +51,7 @@ class FeedStore {
 
     private Entry mapEntry(java.sql.ResultSet row, int number) throws java.sql.SQLException {
         return new Entry(row.getObject(1, UUID.class), row.getString(2), row.getTimestamp(3).toInstant(), row.getString(4),
-            mapper.readTree(row.getString(5)), mapper.readTree(row.getString(6)));
+            mapper.readTree(row.getString(5)), mapper.readTree(row.getString(6)), row.getString(7));
     }
 
     /** Returns true when a visible feed entry was added. */
@@ -72,18 +73,19 @@ class FeedStore {
         String skills = mapper.writeValueAsString(event.skills());
         String hashtags = mapper.writeValueAsString(event.hashtags());
         int entry = jdbc.update("""
-            INSERT INTO feed_entries(video_id, source_event_id, owner_subject, title, published_at, skills, hashtags)
-            VALUES (?, ?, ?, ?, ?, ?::jsonb, ?::jsonb) ON CONFLICT (video_id) DO NOTHING
-            """, event.videoId(), event.eventId(), event.ownerSubject(), event.title(), Timestamp.from(event.publishedAt()), skills, hashtags);
+            INSERT INTO feed_entries(video_id, source_event_id, owner_subject, title, published_at, skills, hashtags, description)
+            VALUES (?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?) ON CONFLICT (video_id) DO NOTHING
+            """, event.videoId(), event.eventId(), event.ownerSubject(), event.title(), Timestamp.from(event.publishedAt()), skills, hashtags, event.description());
         // Stored but hidden when a takedown was read first: the visible feed is unchanged.
         if (entry == 1) return !Boolean.TRUE.equals(jdbc.queryForObject(
             "SELECT EXISTS(SELECT 1 FROM feed_moderation WHERE video_id = ? AND removed)", Boolean.class, event.videoId()));
 
-        List<Existing> prior = jdbc.query("SELECT owner_subject, title, published_at, skills::text, hashtags::text FROM feed_entries WHERE video_id = ?",
-            (row, number) -> new Existing(row.getString(1), row.getString(2), row.getTimestamp(3), row.getString(4), row.getString(5)), event.videoId());
+        List<Existing> prior = jdbc.query("SELECT owner_subject, title, published_at, skills::text, hashtags::text, description FROM feed_entries WHERE video_id = ?",
+            (row, number) -> new Existing(row.getString(1), row.getString(2), row.getTimestamp(3), row.getString(4), row.getString(5), row.getString(6)), event.videoId());
         if (!prior.isEmpty()) {
             Existing current = prior.getFirst();
             if (current.ownerSubject().equals(event.ownerSubject()) && current.title().equals(event.title())
+                    && java.util.Objects.equals(current.description(), event.description())
                     && current.publishedAt().toInstant().equals(event.publishedAt())
                     && mapper.readTree(current.skills()).equals(mapper.readTree(skills))
                     && mapper.readTree(current.hashtags()).equals(mapper.readTree(hashtags))) return false;

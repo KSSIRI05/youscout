@@ -10,11 +10,13 @@ class PrivateVideo {
   PrivateVideo.fromJson(Map<String, dynamic> json)
     : id = json['id'] as String,
       title = json['title'] as String,
+      description = json['description'] as String?,
       uploadStatus = json['uploadStatus'] as String,
       processingStatus = json['processingStatus'] as String?,
       publicationStatus = json['publicationStatus'] as String? ?? 'UNPUBLISHED',
       removed = json['moderationStatus'] == 'REMOVED';
   final String id, title, uploadStatus;
+  final String? description;
   final String? processingStatus, publicationStatus;
 
   /// Retirée par la modération : visible du propriétaire, mais ni lisible ni publiable.
@@ -66,6 +68,7 @@ class FeedVideo {
     this.skills = const [],
     this.hashtags = const [],
     this.skillIds = const [],
+    this.description,
   ]);
   factory FeedVideo.fromJson(Map<String, dynamic> json) {
     List<String> field(Object? value, String key) =>
@@ -80,9 +83,13 @@ class FeedVideo {
       field(json['skills'], 'name'),
       field(json['hashtags'], 'name'),
       field(json['skills'], 'id'),
+      json['description'] as String?,
     );
   }
   final String id, title, ownerSubject;
+
+  /// Facultative (U07) : null quand le joueur n'a rien écrit.
+  final String? description;
   final DateTime publishedAt;
   final List<String> skills, hashtags;
 
