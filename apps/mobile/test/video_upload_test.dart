@@ -339,25 +339,21 @@ void main() {
     expect(controller.file!.name, 'filmed.mp4');
   });
 
-  testWidgets(
-    'desktop platforms offer the gallery only',
-    (tester) async {
-      final controller = UploadFixture().controller();
-      final session = ApiFixture().session(FakeAuth());
-      addTearDown(controller.dispose);
-      addTearDown(session.dispose);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ConnectedUploadScreen(session: session, upload: controller),
-          ),
+  testWidgets('desktop platforms offer the gallery only', (tester) async {
+    final controller = UploadFixture().controller();
+    final session = ApiFixture().session(FakeAuth());
+    addTearDown(controller.dispose);
+    addTearDown(session.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ConnectedUploadScreen(session: session, upload: controller),
         ),
-      );
-      expect(find.text('Filmer une vidéo'), findsNothing);
-      expect(find.text('Choisir une vidéo'), findsOneWidget);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
-  );
+      ),
+    );
+    expect(find.text('Filmer une vidéo'), findsNothing);
+    expect(find.text('Choisir une vidéo'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   test('refuses an overlong description and omits an empty one', () async {
     final fixture = UploadFixture();
