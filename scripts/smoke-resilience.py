@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import time
 import urllib.error
+import urllib.request
 import uuid
 from datetime import datetime, timezone
 from keycloak_admin import KeycloakAdmin, ROOT
@@ -49,6 +50,14 @@ def call(method, path, token, body=None):
         return accounts.call(method, path, token, body)
     except (OSError, urllib.error.URLError):
         return 0, None
+
+
+def gateway_up():
+    try:
+        with urllib.request.urlopen(accounts.API + "/actuator/health", timeout=10) as response:
+            return response.status == 200
+    except OSError:
+        return False
 
 
 def until(predicate, message, timeout=90):
@@ -269,7 +278,7 @@ def restore(names, password, tokens, ids):
         backup.restore(saved)
         # Feed reste non prêt tant que son état n'est pas republié : ne pas attendre toute la pile ici.
         compose("up", "-d", "--no-build", timeout=600)
-    until(lambda: call("GET", "/actuator/health", "")[0] == 200, "Gateway after the restore", 300)
+    until(gateway_up, "Gateway after the restore", 300)
     time.sleep(5)
     admin = accounts.login(names["moderator"], password)
     assert admin, "The restored Keycloak refused a saved account"
