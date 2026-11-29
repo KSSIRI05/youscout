@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: YouScout Social API
-  version: 0.4.0
+  version: 0.5.0
   description: >-
     Likes, comments and reports; direct messages moved to Chat (chat.yaml). Writes check with Video that the
     video is published and with User that no block exists between the caller and the other
@@ -38,7 +38,7 @@ paths:
     get:
       summary: List the most recent visible comments
       description: >-
-        Returns the newest page in chronological order. Comments by accounts blocked by, or
+        Returns the newest page in chronological order. Comments by inactive accounts (A04) and by accounts blocked by, or
         blocking, the caller are omitted. Pass the id of the oldest loaded comment as `before`
         to read older comments; a page shorter than `limit` is the last one.
       parameters:
@@ -177,7 +177,7 @@ paths:
                 decision: {type: string, enum: [DISMISSED, ACTION_TAKEN]}
                 note: {type: string, maxLength: 500}
       responses:
-        '200': {description: 'Decision recorded: targetType, targetId, decision, reportsClosed'}
+        '200': {description: 'Decision recorded: targetType, targetId, decision, reportsClosed (0 when a video takedown already closed the reports)'}
         '404': {description: No open report for this target}
   /v1/social/admin/comments/{commentId}/remove:
     post:

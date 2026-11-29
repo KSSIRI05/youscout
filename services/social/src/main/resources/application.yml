@@ -26,6 +26,12 @@ social:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     topic: ${INTERACTION_EVENTS_TOPIC:interaction.events.v1}
     poll-ms: 1000
+  # Comptes inactifs (User) et vidéos retirées (Video) : voir StateEventIngestion.
+  ingestion:
+    enabled: ${SOCIAL_INGESTION_ENABLED:false}
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    group-id: ${SOCIAL_GROUP_ID:youscout-social-v1}
+    topics: ${USER_RELATIONSHIPS_TOPIC:user.relationships.v1},${VIDEO_MODERATION_TOPIC:video.moderation.v1}
 management:
   endpoints.web.exposure.include: health
   endpoint.health.show-details: never

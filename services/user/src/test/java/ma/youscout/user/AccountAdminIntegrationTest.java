@@ -68,6 +68,17 @@ class AccountAdminIntegrationTest {
             .expectBody().jsonPath("$.displayName").isEqualTo("Alice").jsonPath("$.status").isEqualTo("ACTIVE");
     }
 
+    @Test void migrationRepublishesOnlyInactiveAccountsAndKeepsTheSequenceUsable() throws Exception {
+        post("/v1/users/admin/accounts/alice/deactivate", admin, null).expectStatus().isOk();
+        jdbc.execute(new org.springframework.core.io.ClassPathResource("db/migration/V9__republish_inactive_accounts.sql")
+            .getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertThat(events()).containsExactly("alice DEACTIVATED", "alice DEACTIVATED");
+        String occurredAt = jdbc.queryForObject("SELECT payload->>'occurredAt' FROM user_event_outbox ORDER BY event_sequence DESC LIMIT 1", String.class);
+        assertThat(java.time.Instant.parse(occurredAt)).isBeforeOrEqualTo(java.time.Instant.now().plusSeconds(5));
+        post("/v1/users/admin/accounts/alice/reactivate", admin, null).expectStatus().isOk();
+        assertThat(events()).containsExactly("alice DEACTIVATED", "alice DEACTIVATED", "alice ACTIVE");
+    }
+
     @Test void onlyAdminsDeactivateAndFailuresLeaveTheAccountUnchanged() {
         post("/v1/users/admin/accounts/alice/deactivate", bob, null).expectStatus().isForbidden();
         post("/v1/users/admin/accounts/ghost/deactivate", admin, null).expectStatus().isNotFound();
