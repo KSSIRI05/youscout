@@ -236,7 +236,7 @@ def state(tokens, ids):
     return {"profile": call("GET", "/v1/users/me", tokens["bob"])[1], "following": call("GET", "/v1/users/me/following", tokens["bob"])[1],
             "messages": sorted(m["body"] for m in call("GET", f"/v1/conversations/{ids['alice']}/messages", tokens["bob"])[1]["messages"]),
             "notifications": sorted((n["type"], n["occurrences"]) for n in call("GET", "/v1/notifications", tokens["alice"])[1]),
-            "skills": sorted(s["name"] for s in call("GET", "/v1/skills?limit=100", tokens["bob"])[1]["messages"]),
+            "skills": sorted(s["name"] for s in call("GET", "/v1/skills?limit=100", tokens["bob"])[1]["items"]),
             "feed": sorted(i["videoId"] for i in call("GET", "/v1/feed?offset=0", tokens["bob"])[1]["items"])}
 
 
@@ -298,7 +298,8 @@ def main():
 
     def login():
         tokens = {key: accounts.login(name, password)["access_token"] for key, name in names.items()}
-        assert all(call("GET", "/v1/users/me", token)[0] == 200 for token in tokens.values())
+        # Juste après la recréation d'un service, la Gateway garde brièvement des connexions vers l'ancien conteneur.
+        until(lambda: all(call("GET", "/v1/users/me", token)[0] == 200 for token in tokens.values()), "profiles readable through the Gateway")
         return tokens
 
     # Chaque étape reprend des jetons neufs : une panne peut durer plus que leur durée de vie.
