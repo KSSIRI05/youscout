@@ -164,6 +164,18 @@ def main():
         wait(lambda: in_feed(viewer, video_id) == 1, "video visible again after unblocking", timeout=60)
         ok("a blocked viewer cannot like, comment or rate and no longer sees the video; unblocking restores the feed.")
 
+        step("A04. Les commentaires d'un compte désactivé sont masqués")
+        status, seen = http("POST", f"/v1/users/admin/accounts/{ids['viewer']}/deactivate", moderator, {"note": "smoke"})
+        assert status == 200 and seen["status"] == "DEACTIVATED"
+        wait(lambda: question["id"] not in comments(owner, video_id), "comments of the deactivated account hidden", timeout=60)
+        assert answer["id"] in comments(owner, video_id), "Another author's reply disappeared"
+        assert http("POST", f"/v1/social/videos/{video_id}/comments", owner, {"body": "?", "parentId": question["id"]})[0] == 404
+        assert http("POST", f"/v1/users/admin/accounts/{ids['viewer']}/reactivate", moderator)[0] == 200
+        wait(lambda: question["id"] in comments(owner, video_id), "comments visible again after reactivation", timeout=60)
+        viewer = tokens["viewer"] = accounts.login(names["viewer"], password)["access_token"]
+        wait(lambda: in_feed(viewer, video_id) == 1, "reactivated viewer reads the feed", timeout=60)
+        ok("a deactivated account's comments disappear and cannot be answered; reactivation restores them.")
+
         step("U16/U17. Signaler la vidéo et un commentaire")
         for _ in range(2):
             assert http("POST", f"/v1/social/videos/{video_id}/reports", viewer, {"reason": "Contenu trompeur"})[0] == 202
@@ -184,9 +196,10 @@ def main():
         assert question["id"] not in comments(viewer, video_id)
         assert http("POST", f"/v1/videos/admin/{video_id}/takedown", moderator, {"note": "smoke"})[0] == 200
         wait(lambda: in_feed(viewer, video_id) == 0, "video removed from the feed after takedown", timeout=60)
-        # Comme la console : le retrait (Video) est suivi de la décision qui ferme les signalements (Social).
+        # Social ferme les signalements d'après VideoModerated, sans second appel ; la décision de la console reste journalisée.
+        wait(lambda: video_id not in open_reports(moderator, "VIDEO"), "reports closed by the takedown", timeout=60)
         status, decision = http("POST", f"/v1/social/admin/reports/VIDEO/{video_id}/decision", moderator, {"decision": "ACTION_TAKEN", "note": "smoke"})
-        assert status == 200 and decision["reportsClosed"] == 1, decision
+        assert status == 200 and decision["reportsClosed"] in (0, 1), decision
         assert video_id not in open_reports(moderator, "VIDEO")
         assert http("POST", f"/v1/videos/admin/{video_id}/restore", moderator, {"note": "smoke"})[0] == 200
         wait(lambda: in_feed(viewer, video_id) == 1, "video back in the feed after restore", timeout=60)
@@ -217,6 +230,7 @@ def main():
             except RuntimeError:
                 pass
             sql("user-db", "youscout_user", f"DELETE FROM user_blocks WHERE '{user_id}' IN (blocker_subject, blocked_subject); "
+                f"DELETE FROM account_audit WHERE subject = '{user_id}'; "
                 f"DELETE FROM user_profiles WHERE subject = '{user_id}';")
             sql("notification-db", "youscout_notification", f"DELETE FROM notifications WHERE '{user_id}' IN (recipient_subject, actor_subject); "
                 f"DELETE FROM relation_blocks WHERE '{user_id}' IN (blocker_subject, blocked_subject);")

@@ -1,8 +1,8 @@
-"""Real Keycloak, Gateway, User and Feed check of account deactivation (A04). Temporary accounts are removed.
+"""Real Keycloak, Gateway, User, Feed and Social check of account deactivation (A04). Temporary accounts are removed.
 
 Two temporary users log in through the real Keycloak form (client youscout-admin). The admin deactivates the
 player through the Gateway: Keycloak disables the account and ends its sessions, the profile disappears, and
-Feed hides the account's videos. Reactivation restores everything. No password or token is printed.
+Feed hides the account's videos and Social its comments. Reactivation restores everything. No password or token is printed.
 """
 import importlib.util
 import json
@@ -64,6 +64,12 @@ def deactivated_in_feed(subject):
     return output.stdout.strip() == "1"
 
 
+def inactive_in_social(subject):
+    output = subprocess.run([*COMPOSE, "exec", "-T", "social-db", "psql", "-U", "youscout_social", "-d", "youscout_social", "-At", "-v", "subject=" + subject],
+                            input="SELECT count(*) FROM inactive_accounts WHERE subject = :'subject';\n", capture_output=True, text=True, timeout=30)
+    return output.stdout.strip() == "1"
+
+
 def wait_for(predicate, message, timeout=60):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -105,13 +111,15 @@ def main():
         assert login(names["player"], password) is None, "Deactivated account could still log in"
         assert call("GET", f"/v1/users/{target}", moderator)[0] == 404, "Deactivated profile still public"
         wait_for(lambda: deactivated_in_feed(target), "Feed did not receive UserAccountChanged")
-        print("PASS: deactivation disables the Keycloak account, ends its session, hides the profile and reaches Feed.", flush=True)
+        wait_for(lambda: inactive_in_social(target), "Social did not receive UserAccountChanged")
+        print("PASS: deactivation disables the Keycloak account, ends its session, hides the profile and reaches Feed and Social.", flush=True)
 
         status, account = call("POST", f"/v1/users/admin/accounts/{target}/reactivate", moderator)
         assert status == 200 and account["status"] == "ACTIVE"
         assert login(names["player"], password) is not None, "Reactivated account cannot log in"
         assert call("GET", f"/v1/users/{target}", moderator)[0] == 200
         wait_for(lambda: not deactivated_in_feed(target), "Feed did not receive the reactivation")
+        wait_for(lambda: not inactive_in_social(target), "Social did not receive the reactivation")
         print("PASS: reactivation restores login, profile and feed visibility.", flush=True)
     finally:
         for user_id in ids.values():

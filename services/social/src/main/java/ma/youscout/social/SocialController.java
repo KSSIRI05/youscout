@@ -30,6 +30,8 @@ class SocialController {
     private record Parent(UUID videoId, UUID parentId, String authorSubject, boolean deleted) {}
 
     private static final String COMMENT_COLUMNS = "id, video_id, parent_id, author_subject, body, created_at";
+    /** Un commentaire est visible s'il n'est ni supprimé ni écrit par un compte inactif (A04). */
+    static final String VISIBLE = "deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM inactive_accounts i WHERE i.subject = author_subject)";
     private static final RowMapper<Comment> COMMENT = (r, n) -> new Comment(r.getObject(1, UUID.class),
         r.getObject(2, UUID.class), r.getObject(3, UUID.class), r.getString(4), r.getString(5), r.getTimestamp(6).toInstant());
     private final JdbcTemplate jdbc;
@@ -81,11 +83,11 @@ class SocialController {
         validateLimit(limit, 100);
         String[] hidden = references.blockedEitherWay(jwt.getTokenValue()).toArray(String[]::new);
         if (before == null) {
-            return noStore(jdbc.query("SELECT " + COMMENT_COLUMNS + " FROM video_comments WHERE video_id = ? AND deleted_at IS NULL"
+            return noStore(jdbc.query("SELECT " + COMMENT_COLUMNS + " FROM video_comments WHERE video_id = ? AND " + VISIBLE
                 + " AND NOT (author_subject = ANY (?)) ORDER BY created_at DESC, id DESC LIMIT ?", COMMENT, videoId, hidden, limit).reversed());
         }
         if (!exists("SELECT EXISTS(SELECT 1 FROM video_comments WHERE id = ? AND video_id = ?)", before, videoId)) throw bad("Curseur invalide.");
-        return noStore(jdbc.query("SELECT " + COMMENT_COLUMNS + " FROM video_comments WHERE video_id = ? AND deleted_at IS NULL"
+        return noStore(jdbc.query("SELECT " + COMMENT_COLUMNS + " FROM video_comments WHERE video_id = ? AND " + VISIBLE
             + " AND NOT (author_subject = ANY (?))"
             + " AND (created_at, id) < (SELECT created_at, id FROM video_comments WHERE id = ?)"
             + " ORDER BY created_at DESC, id DESC LIMIT ?", COMMENT, videoId, hidden, before, limit).reversed());
@@ -102,7 +104,7 @@ class SocialController {
         if (blocked.contains(owner)) throw blockedInteraction();
         String parentAuthor = null;
         if (parentId != null) {
-            List<Parent> parents = jdbc.query("SELECT video_id, parent_id, author_subject, deleted_at IS NOT NULL FROM video_comments WHERE id = ?",
+            List<Parent> parents = jdbc.query("SELECT video_id, parent_id, author_subject, NOT (" + VISIBLE + ") FROM video_comments WHERE id = ?",
                 (r, n) -> new Parent(r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getString(3), r.getBoolean(4)), parentId);
             if (parents.isEmpty() || parents.getFirst().deleted() || !parents.getFirst().videoId().equals(videoId))
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Commentaire parent introuvable.");

@@ -22,6 +22,8 @@ Le contrat complet est [social.yaml](../../contracts/openapi/social.yaml).
 
 - **Vidéo publiée** : liker, commenter et signaler exigent que Video confirme la publication via `GET /v1/videos/{id}/publication` (404 sinon). Le propriétaire renvoyé est copié dans le commentaire pour la règle U13.
 - **Blocage** : User fournit `GET /v1/users/me/feed-relations`. Un blocage, dans un sens ou dans l'autre, interdit like, commentaire et réponse (403) et masque les commentaires de ces comptes pour l'appelant. Retirer un like et signaler restent possibles.
+- **Comptes inactifs (A04)** : `UserAccountChanged` tient à jour `inactive_accounts` ; les commentaires d'un compte désactivé ou en fermeture sont masqués, sans réponse ni signalement possibles, et reviennent à la réactivation. Les administrateurs les voient toujours.
+- **Vidéo retirée (A04)** : `VideoModerated` ferme les signalements déposés jusqu'au retrait, même si le second appel de la console échoue ; le journal porte alors `video-service`, puis la décision de l'administrateur avec sa note.
 - **Réponses** : un seul niveau ; le parent doit être un commentaire principal, non supprimé, de la même vidéo.
 - **Pagination** : les commentaires (50 par défaut, 100 max) renvoient la page la plus récente en ordre chronologique. `before={id}` remonte l'historique.
 

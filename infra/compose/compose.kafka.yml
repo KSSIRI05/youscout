@@ -112,8 +112,11 @@ services:
   social:
     environment:
       SOCIAL_OUTBOX_ENABLED: 'true'
+      SOCIAL_INGESTION_ENABLED: 'true'
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     depends_on:
+      kafka-user-relations-init: {condition: service_completed_successfully}
+      kafka-moderation-init: {condition: service_completed_successfully}
       kafka-interaction-init: {condition: service_completed_successfully}
   chat:
     environment:

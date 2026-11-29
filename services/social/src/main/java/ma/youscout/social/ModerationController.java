@@ -47,7 +47,7 @@ class ModerationController {
                                        @RequestBody Map<String, Object> body) {
         String reporter = subject(jwt);
         String reason = text(body.get("reason"), 500, "Indique un motif (500 caractères maximum).");
-        if (!exists("SELECT EXISTS(SELECT 1 FROM video_comments WHERE id = ? AND deleted_at IS NULL)", commentId))
+        if (!exists("SELECT EXISTS(SELECT 1 FROM video_comments WHERE id = ? AND " + SocialController.VISIBLE + ")", commentId))
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Commentaire introuvable.");
         jdbc.update("INSERT INTO comment_reports(id, comment_id, reporter_subject, reason) VALUES (?, ?, ?, ?) "
             + "ON CONFLICT (comment_id, reporter_subject) DO NOTHING", UUID.randomUUID(), commentId, reporter, reason);
@@ -100,7 +100,8 @@ class ModerationController {
         String note = optionalText(body.get("note"));
         Decision result = transactions.execute(tx -> {
             int closed = close(target, targetId, decision.equals("DISMISSED") ? "DISMISSED" : "REVIEWED", admin);
-            if (closed == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Aucun signalement ouvert pour cette cible.");
+            // Le retrait de la vidéo a pu fermer les signalements avant cet appel : la décision de l'administrateur est tout de même journalisée.
+            if (closed == 0 && !(decision.equals("ACTION_TAKEN") && closedAutomatically(target, targetId))) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Aucun signalement ouvert pour cette cible.");
             audit(admin, target, targetId, decision, note, closed);
             return new Decision(target, targetId, decision, closed);
         });
@@ -123,6 +124,12 @@ class ModerationController {
             return new Decision("COMMENT", commentId, "COMMENT_REMOVED", closed);
         });
         return noStore(result);
+    }
+
+    private boolean closedAutomatically(String target, UUID targetId) {
+        List<String> latest = jdbc.queryForList("SELECT admin_subject FROM moderation_decisions WHERE target_type = ? AND target_id = ?"
+            + " ORDER BY created_at DESC LIMIT 1", String.class, target, targetId);
+        return !latest.isEmpty() && latest.getFirst().equals(StateEventIngestion.AUTOMATIC);
     }
 
     private int close(String target, UUID targetId, String status, String admin) {

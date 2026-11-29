@@ -51,16 +51,15 @@ La console d'administration a en outre été parcourue dans un navigateur réel 
 | A01 Voir tous les utilisateurs | Vérifiée | `smoke-admin`, parcours navigateur |
 | A02 Vidéos, commentaires et auteurs | Vérifiée | `smoke-admin`, parcours navigateur |
 | A03 Vidéos signalées et motifs | Vérifiée | `smoke-social-video` : file avec nombre et motifs ; joueur refusé |
-| A04 Désactiver utilisateur, vidéo, commentaire ou hashtag | Vérifiée | `smoke-accounts` (compte), `smoke-social-video` (commentaire, vidéo), `smoke-identity` (hashtag, 28 novembre) |
-| A05 Ajouter, désactiver et modifier les skills | Vérifiée par API | `smoke-identity` ; dans le navigateur, seul l'affichage du catalogue a été vérifié |
+| A04 Désactiver utilisateur, vidéo, commentaire ou hashtag | Vérifiée | `smoke-accounts` (compte), `smoke-social-video` (commentaire, vidéo, commentaires d'un compte désactivé, 29 novembre), `smoke-identity` (hashtag) |
+| A05 Ajouter, désactiver et modifier les skills | Vérifiée | `smoke-identity` (API) ; navigateur le 29 novembre : ajout, modification, désactivation, réactivation, doublon refusé, état conservé après rechargement |
 | A06 Tableau de bord | Vérifiée | `smoke-admin`, parcours navigateur ; historique limité à la rétention Kafka (7 jours) |
 
 ## Écarts
 
 - **U02** : connexion par Google ou Facebook absente. Keycloak le permet par configuration, mais il faut créer les applications OAuth chez Google et Meta et fournir leurs secrets.
 - **U06** : vérifier la caméra sur un appareil réel.
-- **A05** : cycle ajout/modification/désactivation à refaire depuis le navigateur ; une compétence ne pouvant pas être supprimée, l'essai laisse une entrée désactivée dans le catalogue local.
-- **A04, retrait d'une vidéo** : la console appelle Video puis enregistre la décision dans Social ; si le second appel échoue, la vidéo est retirée mais ses signalements restent ouverts jusqu'à une nouvelle décision.
+- **A04, retrait d'une vidéo** : corrigé le 29 novembre ; Social ferme les signalements d'après `VideoModerated`, même sans le second appel de la console.
 
 ## Corrections faites pendant la validation
 
