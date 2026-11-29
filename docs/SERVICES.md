@@ -2,6 +2,8 @@
 
 Ces services constituent la cible. La Gateway et les profils personnels persistants du service User sont implémentés dans le [socle backend](BACKEND.md), avec Keycloak local ; le [service Skill/Hashtag](SKILL_HASHTAG.md) possède également ses API et sa base dédiée. Les autres fonctions métier du tableau restent à livrer. Une infrastructure partagée ne donne jamais un droit d'écriture croisée. La Gateway ne contient pas de logique de notation ou de modération.
 
+> **Modération** : le service dédié décrit ici est la cible initiale. [ADR-012](adr/ADR-012-moderation-dans-les-services-proprietaires.md) le remplace par la modération dans les services propriétaires.
+
 | Service | Responsabilité et exemples d'API | Données propriétaires | Événements représentatifs |
 | --- | --- | --- | --- |
 | Auth (Keycloak) | OIDC, compte tiers, sessions et rôles | PostgreSQL `auth` | Lifecycle via adaptateur, pas de mots de passe dans Kafka |

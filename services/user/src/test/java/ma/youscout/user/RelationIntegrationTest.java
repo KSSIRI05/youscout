@@ -87,6 +87,31 @@ class RelationIntegrationTest {
         assertThat(events()).isEmpty();
     }
 
+    @Test void adminsRepublishTheFullStateInOrderWithOriginalDates() {
+        client.put().uri("/v1/users/bob/follow").headers(h -> h.setBearerAuth(alice)).exchange().expectStatus().isOk();
+        jdbc.update("UPDATE user_follows SET created_at = timestamptz '2026-01-01T00:00:00Z'");
+        jdbc.update("INSERT INTO user_profiles(subject, display_name) VALUES ('carol', 'Carol')");
+        client.put().uri("/v1/users/carol/block").headers(h -> h.setBearerAuth(bob)).exchange().expectStatus().isOk();
+        jdbc.update("UPDATE user_profiles SET account_status = 'DEACTIVATED' WHERE subject = 'carol'");
+        Long last = jdbc.queryForObject("SELECT max(event_sequence) FROM user_event_outbox", Long.class);
+
+        client.post().uri("/v1/users/admin/relationship-snapshot").headers(h -> h.setBearerAuth(alice)).exchange().expectStatus().isForbidden();
+        client.post().uri("/v1/users/admin/relationship-snapshot").headers(h -> h.setBearerAuth(oidc.roleToken("admin"))).exchange()
+            .expectStatus().isAccepted().expectBody().jsonPath("$.events").isEqualTo(4);
+        assertThat(jdbc.queryForList("""
+            SELECT concat_ws(' ', event_type, payload->'data'->>'action', payload->'data'->>'actorSubject', payload->'data'->>'targetSubject',
+                             payload->'data'->>'subject', payload->'data'->>'status')
+              FROM user_event_outbox WHERE event_sequence > ? ORDER BY event_sequence
+            """, String.class, last)).containsExactly("UserRelationChanged FOLLOW alice bob", "UserRelationChanged BLOCK bob carol",
+                "UserAccountChanged carol DEACTIVATED", "UserRelationshipsSnapshotComplete");
+        String followedAt = jdbc.queryForObject("SELECT payload->>'occurredAt' FROM user_event_outbox WHERE event_sequence = ?", String.class, last + 1);
+        assertThat(java.time.Instant.parse(followedAt)).isEqualTo(java.time.Instant.parse("2026-01-01T00:00:00Z"));
+        // La séquence continue sans trou ni conflit.
+        client.delete().uri("/v1/users/bob/follow").headers(h -> h.setBearerAuth(alice)).exchange().expectStatus().isOk();
+        assertThat(jdbc.queryForObject("SELECT max(event_sequence) FROM user_event_outbox", Long.class)).isEqualTo(last + 5);
+        jdbc.update("DELETE FROM user_event_outbox WHERE event_sequence > ?", last);
+    }
+
     List<String> events() {
         return jdbc.queryForList("""
             SELECT concat_ws(' ', payload->'data'->>'action', payload->'data'->>'actorSubject', payload->'data'->>'targetSubject')

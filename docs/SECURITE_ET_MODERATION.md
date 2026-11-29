@@ -10,6 +10,8 @@ Les endpoints administratifs exigent un rôle admin et journalisent l'action. La
 
 ## Désactivation d'une ressource
 
+> **Modération** : le service dédié décrit ici est la cible initiale. [ADR-012](adr/ADR-012-moderation-dans-les-services-proprietaires.md) le remplace par la modération dans les services propriétaires.
+
 1. Moderation enregistre la décision et une commande de désactivation dans son outbox.
 2. Le propriétaire applique le statut local dans une transaction, puis confirme par événement. L'interface affiche `PENDING` jusqu'à confirmation et échec éventuel, sans prétendre à une désactivation globale instantanée.
 3. Feed/recherche/analytics traitent la confirmation. Les lecteurs et services d'interaction vérifient la visibilité nécessaire, avec repli sûr si l'état d'autorisation n'est pas disponible.
