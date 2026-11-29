@@ -64,6 +64,18 @@ it("shows videos and comments with their authors' names", async () => {
   expect(calls).toContain("/v1/users/admin/accounts/names?subject=p-2&subject=gone");
 });
 
+it("labels every unpublished video state in French", async () => {
+  const row = (id: string, processingStatus: string | null) => ({ id, title: id, ownerSubject: "p-1", processingStatus, publicationStatus: "UNPUBLISHED",
+    moderationStatus: "ACTIVE", createdAt: "2026-11-02T10:00:00Z", publishedAt: null });
+  const { api } = backend({
+    "/v1/videos/admin": () => [row("a", null), row("b", "WAITING"), row("c", "READY"), row("d", "FAILED")],
+    "/v1/users/admin/accounts/names": () => ({}),
+  });
+  render(<ContentPage api={api} onOpenAccount={vi.fn()} />);
+  for (const label of ["Envoi en cours", "En traitement", "Prête, non publiée", "Échec du traitement"])
+    expect(await screen.findByText(label)).toBeInTheDocument();
+});
+
 it("shows totals and activity, and keeps the rest when one source fails", async () => {
   const { api } = backend({
     "/v1/users/admin/accounts/stats": () => ({ accounts: { ACTIVE: 12, DEACTIVATED: 2, CLOSING: 1, CLOSED: 3 } }),

@@ -1,4 +1,4 @@
-"""Real S3 check of the stories that need a published video: U04, U07, U08, U11-U13, U15-U17, A03 and A04.
+"""Real S3 check of the stories that need a published video: U04, U07, U08, U11-U18, A03 and A04.
 
 An owner, a viewer and an admin are temporary Keycloak accounts. The owner publishes a clip with a skill and a
 hashtag; the viewer reads the owner's profile, comments, is answered, rates the skill and reports the video and a
@@ -7,7 +7,8 @@ comment and takes the video down, then restores it.
 
 Prerequisites are those of demo-e2e.py: a valid project AWS session and the stack started with the S3 processing
 extensions (docs/DEMO.md). No token, password, signed URL or AWS identifier is printed; the video, its S3 objects,
-every row it created and the temporary accounts are removed at the end, even after a failure.
+its rows and the temporary accounts are removed at the end, even after a failure, and the removal is checked.
+Published outbox rows and Kafka records stay, as for the other scripts.
 """
 import importlib.util
 import json
@@ -46,12 +47,39 @@ def feed_entry(token, video_id):
     return next((item for item in page["items"] if item["videoId"] == video_id), None)
 
 
+def leftovers(keycloak, video_id, ids):
+    """Données de ce parcours encore présentes après le nettoyage, par emplacement."""
+    found = {}
+    if video_id:
+        by_video = f"WHERE video_id = '{video_id}'"
+        for service, database, tables in (
+                ("social-db", "youscout_social", ("video_likes", "video_comments", "video_reports")),
+                ("rating-db", "youscout_rating", ("skill_ratings",)),
+                ("feed-db", "youscout_feed", ("feed_entries", "feed_moderation", "feed_deleted_videos", "feed_event_inbox")),
+                ("notification-db", "youscout_notification", ("notifications",)),
+                ("worker-db", "youscout_media_worker", ("processing_jobs", "processing_attempts", "video_deletions"))):
+            for table in tables:
+                found[table] = int(sql(service, database, f"SELECT count(*) FROM {table} {by_video};"))
+        found["moderation_decisions"] = int(sql("social-db", "youscout_social",
+                                                f"SELECT count(*) FROM moderation_decisions WHERE target_id = '{video_id}';"))
+        found["mongo"] = int(demo.mongo(f'print(db.videos.countDocuments({{_id: "{video_id}"}}));'))
+        aws_base, bucket = demo.aws_settings()
+        for prefix in (f"videos/{video_id}/", f"processed/{video_id}/"):
+            found["s3 " + prefix.split("/")[0]] = int(demo.run([*aws_base, "s3api", "list-objects-v2", "--bucket", bucket, "--prefix", prefix,
+                                                               "--query", "length(Contents || `[]`)", "--output", "text"]))
+    for name, user_id in ids.items():
+        found["profile " + name] = int(sql("user-db", "youscout_user", f"SELECT count(*) FROM user_profiles WHERE subject = '{user_id}';"))
+        found["keycloak " + name] = len(keycloak.request("GET", f"{accounts.REALM}/users?search=social-{name}-&max=50")
+                                        if name != "moderator" else keycloak.request("GET", f"{accounts.REALM}/users?search=social-admin-&max=50"))
+    return {place: count for place, count in found.items() if count}
+
+
 def main():
     keycloak = KeycloakAdmin()
     password = "Aa1!" + secrets.token_urlsafe(24)
     suffix = secrets.token_hex(4)
     names = {"owner": "social-owner-" + suffix, "viewer": "social-viewer-" + suffix, "moderator": "social-admin-" + suffix}
-    ids, video_id, idempotency = {}, None, str(uuid.uuid4())
+    ids, tokens, video_id, idempotency = {}, {}, None, str(uuid.uuid4())
     try:
         for key, name in names.items():
             ids[key] = accounts.create_user(keycloak, name, password, "admin" if key == "moderator" else None)
@@ -69,14 +97,19 @@ def main():
         skill_id, hashtag_id = skills["items"][0]["id"], hashtags["items"][0]["id"]
 
         step("U07/U08. Publication avec description, hashtag et compétence")
+        details = "Pied droit\npuis gauche"
         title = "Contrôle orienté puis passe en profondeur " + suffix
-        video_id = demo.upload_clip(owner, idempotency, {"title": title, "skillIds": [skill_id], "hashtagIds": [hashtag_id]})
+        video_id = demo.upload_clip(owner, idempotency, {"title": title, "description": "  Pied droit\r\npuis gauche  ",
+                                                       "skillIds": [skill_id], "hashtagIds": [hashtag_id]})
         demo.wait_ready(owner, video_id)
         status, publication = http("POST", f"/v1/videos/{video_id}/publish", owner)
         assert status == 200 and publication["publicationStatus"] == "PUBLISHED"
         wait(lambda: in_feed(viewer, video_id) == 1, "video in the viewer's feed", timeout=60)
         entry = feed_entry(viewer, video_id)
         assert entry["title"] == title and entry["ownerSubject"] == ids["owner"]
+        assert entry["description"] == details, "Description missing from the feed"
+        assert http("GET", f"/v1/videos/{video_id}", owner)[1]["description"] == details
+        assert http("GET", f"/v1/videos/admin/{video_id}", moderator)[1]["description"] == details
         assert skill_id in json.dumps(entry["skills"]) and hashtag_id in json.dumps(entry["hashtags"]), "Skill or hashtag missing from the feed"
         ok("the viewer's feed shows the published video with its description, skill and hashtag.")
 
@@ -104,6 +137,14 @@ def main():
         assert http("DELETE", f"/v1/social/comments/{answer['id']}", viewer)[0] == 404
         ok("the owner deletes another account's comment on their video; the viewer cannot delete the owner's reply.")
 
+        step("U14. Aimer puis annuler")
+        likes = f"/v1/social/videos/{video_id}/likes"
+        assert http("PUT", likes, viewer) == (200, {"count": 1, "liked": True})
+        for _ in range(2):
+            assert http("DELETE", likes, viewer) == (200, {"count": 0, "liked": False})
+        assert http("GET", likes, owner) == (200, {"count": 0, "liked": False})
+        ok("the viewer likes the video and cancels the like; repeating the cancellation changes nothing.")
+
         step("U15. Noter une compétence puis modifier la note")
         assert http("PUT", f"/v1/ratings/videos/{video_id}/skills/{skill_id}", viewer, {"score": 4})[0] == 200
         status, ratings = http("PUT", f"/v1/ratings/videos/{video_id}/skills/{skill_id}", viewer, {"score": 5})
@@ -112,6 +153,16 @@ def main():
         status, seen = http("GET", f"/v1/ratings/videos/{video_id}", owner)
         assert status == 200 and seen["skills"][0]["count"] == 1 and seen["skills"][0]["myScore"] is None
         ok("the viewer rates the skill, changes the rating (one rating, average 5); the owner cannot rate their own video.")
+
+        step("U18. Le blocage refuse les interactions et masque la vidéo")
+        assert http("PUT", f"/v1/users/{ids['viewer']}/block", owner)[0] == 200
+        assert http("PUT", likes, viewer)[0] == 403
+        assert http("POST", f"/v1/social/videos/{video_id}/comments", viewer, {"body": "Encore"})[0] == 403
+        assert http("PUT", f"/v1/ratings/videos/{video_id}/skills/{skill_id}", viewer, {"score": 1})[0] == 403
+        wait(lambda: in_feed(viewer, video_id) == 0, "blocked owner's video hidden", timeout=60)
+        assert http("DELETE", f"/v1/users/{ids['viewer']}/block", owner)[0] == 200
+        wait(lambda: in_feed(viewer, video_id) == 1, "video visible again after unblocking", timeout=60)
+        ok("a blocked viewer cannot like, comment or rate and no longer sees the video; unblocking restores the feed.")
 
         step("U16/U17. Signaler la vidéo et un commentaire")
         for _ in range(2):
@@ -142,23 +193,36 @@ def main():
         ok("the admin removes the comment and takes the video down (feed and reports follow), then restores it.")
         print("\nSOCIAL STORIES COMPLETE: every step passed on the integrated stack with real S3.", flush=True)
     finally:
-        if video_id:
-            if "owner" in locals().get("tokens", {}):
+        if video_id and "owner" in tokens:
+            try:
+                http("DELETE", f"/v1/users/{ids['viewer']}/block", tokens["owner"])
                 http("DELETE", f"/v1/videos/{video_id}", tokens["owner"])
+                # VideoDeleted doit être consommé avant de retirer l'outbox : il efface aussi S3 et les notifications.
+                wait(lambda: sql("worker-db", "youscout_media_worker",
+                                 f"SELECT status FROM video_deletions WHERE video_id = '{video_id}';") == "DONE", "S3 cleanup", timeout=120)
+            except (OSError, RuntimeError) as error:
+                print(f"Deletion incomplete ({error}); direct cleanup follows.", flush=True)
+        if video_id:
             # Les signalements de commentaires référencent video_comments : ils partent avant les commentaires.
             sql("social-db", "youscout_social", f"DELETE FROM moderation_decisions WHERE target_id = '{video_id}' OR target_id IN "
                 f"(SELECT id FROM video_comments WHERE video_id = '{video_id}'); DELETE FROM comment_reports WHERE comment_id IN "
                 f"(SELECT id FROM video_comments WHERE video_id = '{video_id}'); DELETE FROM video_reports WHERE video_id = '{video_id}';")
             sql("rating-db", "youscout_rating", f"DELETE FROM skill_ratings WHERE video_id = '{video_id}';")
             demo.remove_video_data(video_id, idempotency)
+            sql("feed-db", "youscout_feed", f"DELETE FROM feed_moderation WHERE video_id = '{video_id}';")
         for user_id in ids.values():
             uuid.UUID(user_id)
             try:
                 keycloak.request("DELETE", f"{accounts.REALM}/users/{user_id}")
             except RuntimeError:
                 pass
-            sql("user-db", "youscout_user", f"DELETE FROM user_profiles WHERE subject = '{user_id}';")
-        print("Temporary accounts, video, S3 objects, comments, reports and ratings removed.", flush=True)
+            sql("user-db", "youscout_user", f"DELETE FROM user_blocks WHERE '{user_id}' IN (blocker_subject, blocked_subject); "
+                f"DELETE FROM user_profiles WHERE subject = '{user_id}';")
+            sql("notification-db", "youscout_notification", f"DELETE FROM notifications WHERE '{user_id}' IN (recipient_subject, actor_subject); "
+                f"DELETE FROM relation_blocks WHERE '{user_id}' IN (blocker_subject, blocked_subject);")
+        left = leftovers(keycloak, video_id, ids)
+        assert not left, f"Cleanup left data behind: {left}"
+        print("Temporary accounts, video, S3 objects and rows removed and checked.", flush=True)
 
 
 if __name__ == "__main__":

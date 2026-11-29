@@ -48,6 +48,25 @@ class UploadInputTest {
         assertBadRequest(nullList);
     }
 
+    @Test
+    void descriptionIsOptionalNormalizedAndBounded() {
+        assertThat(UploadInput.from(baseFields(), 1024).description()).isNull();
+        assertThat(UploadInput.from(described("  \n "), 1024).description()).isNull();
+        assertThat(UploadInput.from(described(" Pied droit\r\npuis gauche "), 1024).description()).isEqualTo("Pied droit\npuis gauche");
+        assertThat(UploadInput.from(described("x".repeat(500)), 1024).description()).hasSize(500);
+        assertBadRequest(described("x".repeat(501)));
+        assertBadRequest(described("a\0b"));
+        assertBadRequest(described("a\u001bb"));
+        assertBadRequest(described(null));
+        assertBadRequest(described(12));
+    }
+
+    private static Map<String, Object> described(Object description) {
+        Map<String, Object> fields = baseFields();
+        fields.put("description", description);
+        return fields;
+    }
+
     private static List<UUID> ids(int count) {
         return java.util.stream.IntStream.range(0, count).mapToObj(ignored -> UUID.randomUUID()).toList();
     }

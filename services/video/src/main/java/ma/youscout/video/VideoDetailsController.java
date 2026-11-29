@@ -26,7 +26,7 @@ import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignReques
 @RestController
 @RequestMapping("/v1/videos")
 class VideoDetailsController {
-    record Details(UUID id, String title, String uploadStatus, String processingStatus, String errorCode,
+    record Details(UUID id, String title, String description, String uploadStatus, String processingStatus, String errorCode,
                    Long durationMillis, Integer width, Integer height, Instant processingUpdatedAt,
                    String publicationStatus, Instant publishedAt, String moderationStatus) {}
     record Page(List<Details> items, boolean hasMore) {}
@@ -122,7 +122,7 @@ class VideoDetailsController {
     }
 
     private static Details details(Document row) {
-        return new Details(UUID.fromString(row.getString("id")), row.getString("title"), row.getString("status"),
+        return new Details(UUID.fromString(row.getString("id")), row.getString("title"), row.getString("description"), row.getString("status"),
                 row.getString("processingStatus"), row.getString("processingError"), longValue(row.get("durationMillis")),
                 intValue(row.get("width")), intValue(row.get("height")), VideoRepository.instant(row.get("processingUpdatedAt")),
                 row.getString("publicationStatus"), VideoRepository.instant(row.get("publishedAt")), ModerationService.status(row));

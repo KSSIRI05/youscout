@@ -29,10 +29,10 @@ import tools.jackson.databind.json.JsonMapper;
 @RequestMapping("/v1/feed")
 class FeedController {
     record Entry(UUID videoId, String title, java.time.Instant publishedAt, String ownerSubject,
-                 JsonNode skills, JsonNode hashtags) {}
+                 JsonNode skills, JsonNode hashtags, String description) {}
     record Page(List<Entry> items, boolean hasMore) {}
     private record CachedEntry(UUID videoId, String title, String publishedAt, String ownerSubject,
-                               JsonNode skills, JsonNode hashtags) {}
+                               JsonNode skills, JsonNode hashtags, String description) {}
     private record CachedPage(List<CachedEntry> items, boolean hasMore) {}
 
     private static final int PAGE_SIZE = 20;
@@ -88,7 +88,7 @@ class FeedController {
             var rows = feed.page(PAGE_SIZE + 1, offset, owners, new ArrayList<>(excluded));
             var items = rows.subList(0, Math.min(PAGE_SIZE, rows.size())).stream()
                     .map(row -> new Entry(row.videoId(), row.title(), row.publishedAt(), row.ownerSubject(),
-                            row.skills(), row.hashtags())).toList();
+                            row.skills(), row.hashtags(), row.description())).toList();
             var page = new Page(items, rows.size() > PAGE_SIZE && offset + PAGE_SIZE <= 10000);
             writeCache(cacheKey, page);
             return response(page);
@@ -106,7 +106,7 @@ class FeedController {
         var rows = feed.page(PAGE_SIZE + 1, offset);
         var items = rows.subList(0, Math.min(PAGE_SIZE, rows.size())).stream()
                 .map(row -> new Entry(row.videoId(), row.title(), row.publishedAt(), row.ownerSubject(),
-                        row.skills(), row.hashtags())).toList();
+                        row.skills(), row.hashtags(), row.description())).toList();
         return response(new Page(items, rows.size() > PAGE_SIZE && offset + PAGE_SIZE <= 10000));
     }
 
@@ -116,7 +116,7 @@ class FeedController {
         try {
             CachedPage page = json.readValue(cached, CachedPage.class);
             var entries = page.items().stream().map(item -> new Entry(item.videoId(), item.title(),
-                    java.time.Instant.parse(item.publishedAt()), item.ownerSubject(), item.skills(), item.hashtags())).toList();
+                    java.time.Instant.parse(item.publishedAt()), item.ownerSubject(), item.skills(), item.hashtags(), item.description())).toList();
             return new Page(entries, page.hasMore());
         } catch (RuntimeException malformed) {
             redis.delete(key);
@@ -126,7 +126,7 @@ class FeedController {
 
     private void writeCache(String key, Page page) {
         var entries = page.items().stream().map(item -> new CachedEntry(item.videoId(), item.title(),
-                item.publishedAt().toString(), item.ownerSubject(), item.skills(), item.hashtags())).toList();
+                item.publishedAt().toString(), item.ownerSubject(), item.skills(), item.hashtags(), item.description())).toList();
         redis.opsForValue().set(key, json.writeValueAsString(new CachedPage(entries, page.hasMore())), cacheTtl);
     }
 

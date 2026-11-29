@@ -53,6 +53,7 @@ export type ReportPage = { items: ReportTarget[]; hasMore: boolean };
 export type AdminVideo = {
   id: string;
   title: string;
+  description: string | null;
   ownerSubject: string;
   publicationStatus: string;
   moderationStatus: "ACTIVE" | "REMOVED";

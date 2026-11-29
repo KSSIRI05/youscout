@@ -39,7 +39,10 @@ class PublishedVideoDecoder {
             Object rawData = root.get("data");
             if (!(rawData instanceof Map<?, ?>)) invalid();
             Map<?, ?> data = (Map<?, ?>) rawData;
-            if (!data.keySet().equals(Set.of("videoId", "ownerSubject", "title", "publishedAt", "skills", "hashtags"))) invalid();
+            var keys = new java.util.HashSet<Object>(data.keySet());
+            keys.remove("description"); // Facultative : absente des événements antérieurs à U07.
+            if (!keys.equals(Set.of("videoId", "ownerSubject", "title", "publishedAt", "skills", "hashtags"))) invalid();
+            String description = data.containsKey("description") ? description(data.get("description")) : null;
 
             UUID eventId = uuid(root.get("eventId"));
             UUID videoId = uuid(data.get("videoId"));
@@ -54,7 +57,7 @@ class PublishedVideoDecoder {
             if (title.isBlank() || title.length() > 150) invalid();
             List<FeedTag> skills = tags(data.get("skills"), 80);
             List<FeedTag> hashtags = tags(data.get("hashtags"), 50);
-            return new PublishedVideo(eventId, videoId, owner, title, publishedAt, skills, hashtags, fingerprint(raw));
+            return new PublishedVideo(eventId, videoId, owner, title, description, publishedAt, skills, hashtags, fingerprint(raw));
         } catch (InvalidEvent error) { throw error; }
         catch (RuntimeException error) { throw new InvalidEvent("INVALID_ENVELOPE"); }
     }
@@ -75,6 +78,12 @@ class PublishedVideoDecoder {
             result.add(new FeedTag(id, name));
         }
         return List.copyOf(result);
+    }
+
+    private static String description(Object value) {
+        if (!(value instanceof String text) || text.isBlank() || text.length() > 500
+                || text.chars().anyMatch(c -> c != '\n' && Character.isISOControl(c))) throw new InvalidEvent("INVALID_ENVELOPE");
+        return text;
     }
 
     static String text(Object value, int maxLength) {

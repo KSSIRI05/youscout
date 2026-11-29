@@ -46,7 +46,8 @@ class UploadService {
         UUID id = UUID.randomUUID();
         boolean created = videos.create(id, owner, input, storage.bucket(), "videos/" + id + "/source", idempotencyKey);
         VideoUpload video = videos.find(owner, idempotencyKey);
-        if (!video.title().equals(input.title()) || !video.contentType().equals(input.contentType())
+        if (!video.title().equals(input.title()) || !java.util.Objects.equals(video.description(), input.description())
+                || !video.contentType().equals(input.contentType())
                 || video.sizeBytes() != input.sizeBytes()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Cette clé d'idempotence correspond à un autre envoi.");
         }

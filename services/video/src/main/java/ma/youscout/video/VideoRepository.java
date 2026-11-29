@@ -24,6 +24,7 @@ class VideoRepository {
         Query keyQuery = Query.query(Criteria.where("ownerSubject").is(owner).and("idempotencyKey").is(idempotencyKey));
         Update insert = new Update().setOnInsert("_id", id.toString()).setOnInsert("id", id.toString())
                 .setOnInsert("ownerSubject", owner).setOnInsert("title", input.title())
+                .setOnInsert("description", input.description())
                 .setOnInsert("s3Bucket", bucket).setOnInsert("s3Key", key)
                 .setOnInsert("contentType", input.contentType()).setOnInsert("sizeBytes", input.sizeBytes())
                 .setOnInsert("status", "PENDING_UPLOAD").setOnInsert("idempotencyKey", idempotencyKey)
@@ -88,7 +89,7 @@ class VideoRepository {
 
     static VideoUpload toUpload(Document doc) {
         return new VideoUpload(UUID.fromString(doc.getString("id")), doc.getString("ownerSubject"),
-                doc.getString("title"), doc.getString("s3Bucket"), doc.getString("s3Key"),
+                doc.getString("title"), doc.getString("description"), doc.getString("s3Bucket"), doc.getString("s3Key"),
                 doc.getString("contentType"), ((Number) doc.get("sizeBytes")).longValue(), doc.getString("status"),
                 instant(doc.get("createdAt")), instant(doc.get("updatedAt")), instant(doc.get("completedAt")),
                 doc.getString("sourceETag"));

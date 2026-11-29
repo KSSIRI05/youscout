@@ -80,6 +80,7 @@ select { font: inherit; color: var(--text); background: var(--bg); border: 1px s
 label.inline { display: flex; align-items: center; gap: 0.5rem; }
 .tabs { display: flex; gap: 0.4rem; }
 .report { border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem; display: grid; gap: 0.4rem; }
+.report .description { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .report header { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .report ul { margin: 0; padding-left: 1.2rem; }
 .report p { margin: 0; }

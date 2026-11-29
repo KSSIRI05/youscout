@@ -58,12 +58,26 @@ def main():
         wait_for(lambda: psql("notification-db", "youscout_notification",
                               "SELECT string_agg(DISTINCT push_status, ',') FROM notifications WHERE recipient_subject = :'subject';",
                               ids["alice"]) == "DISABLED", "Push status not recorded (expected DISABLED without FCM)")
+        # U20 : ne plus suivre, répété sans erreur, puis suivre de nouveau pour que le blocage ait un lien à retirer.
+        for _ in range(2):
+            assert call("DELETE", f"/v1/users/{ids['alice']}/follow", bob)[0] == 200
+        assert call("GET", "/v1/users/me/following", bob)[1] == [], "Unfollow did not persist"
+        assert call("GET", f"/v1/users/{ids['alice']}", bob)[1]["followerCount"] == 0
+        assert call("PUT", f"/v1/users/{ids['alice']}/follow", bob)[0] == 200
+        assert call("GET", "/v1/users/me/following", bob)[1] == [ids["alice"]]
+        print("PASS: unfollowing a user persists, is idempotent, and the user can be followed again.", flush=True)
+
         first = inbox(alice)[0]["id"]
         assert call("POST", f"/v1/notifications/{first}/read", bob)[0] == 404, "Bob could mark Alice's notification"
         assert call("POST", "/v1/notifications/read-all", alice)[0] == 204
         assert call("GET", "/v1/notifications/unread-count", alice)[1] == {"count": 0}
         assert call("PUT", f"/v1/users/{ids['bob']}/block", alice)[0] == 200
         wait_for(lambda: inbox(alice) == [], "Blocking did not remove the notifications between the two accounts")
+        assert call("GET", "/v1/users/me/following", bob)[1] == [], "Blocking kept the follow"
+        for sender, recipient, key in ((bob, "alice", "blocked-1"), (alice, "bob", "blocked-2")):
+            assert call("POST", f"/v1/conversations/{ids[recipient]}/messages", sender,
+                        {"clientMessageId": "notify-smoke-" + key, "body": "Salut"})[0] == 403, "A block did not stop messages"
+        print("PASS: a block removes the follow and refuses messages in both directions.", flush=True)
         print("PASS: device registered (push DISABLED without FCM), read state is private, a block clears the pair.", flush=True)
     finally:
         for user_id in ids.values():

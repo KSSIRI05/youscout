@@ -300,6 +300,13 @@ class _PrivateVideoLibraryState extends State<PrivateVideoLibrary> {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontWeight: FontWeight.w500),
                         ),
+                        if (video.description case final text?)
+                          Text(
+                            text,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
                         Text(
                           video.label,
                           style: Theme.of(context).textTheme.bodySmall

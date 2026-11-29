@@ -46,7 +46,9 @@ class VideoUpload extends ChangeNotifier {
   final VideoPut put;
   static const maxSize = 100 * 1024 * 1024;
   XFile? file;
+  static const maxDescription = 500;
   String? title, contentType, key, id, error;
+  String? _description;
   List<String>? _skillIds, _hashtagIds;
   bool busy = false, transferred = false, uploaded = false, _disposed = false;
   double progress = 0;
@@ -80,6 +82,7 @@ class VideoUpload extends ChangeNotifier {
     }
     file = selected;
     title = key = id = error = null;
+    _description = null;
     _skillIds = _hashtagIds = null;
     contentType = typeOf(selected);
     transferred = uploaded = false;
@@ -90,6 +93,7 @@ class VideoUpload extends ChangeNotifier {
 
   Future<void> send(
     String value, {
+    String description = '',
     List<String> skillIds = const [],
     List<String> hashtagIds = const [],
   }) async {
@@ -102,8 +106,18 @@ class VideoUpload extends ChangeNotifier {
       _notify();
       return;
     }
-    // Le titre reste figé dès la première demande, même si sa réponse est perdue.
+    final details = description
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n')
+        .trim();
+    if (details.length > maxDescription) {
+      error = 'La description est limitée à $maxDescription caractères.';
+      _notify();
+      return;
+    }
+    // Le titre et la description restent figés dès la première demande, même si sa réponse est perdue.
     title ??= normalized;
+    _description ??= details;
     _skillIds ??= List<String>.unmodifiable(skillIds);
     _hashtagIds ??= List<String>.unmodifiable(hashtagIds);
     key ??= List.generate(
@@ -122,6 +136,7 @@ class VideoUpload extends ChangeNotifier {
           '/v1/videos/uploads',
           body: {
             'title': title!,
+            if (_description!.isNotEmpty) 'description': _description!,
             'contentType': contentType!,
             'sizeBytes': await file!.length(),
             if (_skillIds!.isNotEmpty) 'skillIds': _skillIds!,

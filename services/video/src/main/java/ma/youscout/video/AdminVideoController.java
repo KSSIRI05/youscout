@@ -19,7 +19,7 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/v1/videos/admin")
 class AdminVideoController {
-    record AdminVideo(UUID id, String title, String ownerSubject, String uploadStatus, String processingStatus,
+    record AdminVideo(UUID id, String title, String description, String ownerSubject, String uploadStatus, String processingStatus,
                       String publicationStatus, Instant publishedAt, String moderationStatus, Instant moderatedAt,
                       String moderatedBy, String moderationNote) {}
     record AdminVideoRow(UUID id, String title, String ownerSubject, String processingStatus, String publicationStatus,
@@ -116,7 +116,7 @@ class AdminVideoController {
     }
 
     private static AdminVideo view(Document video) {
-        return new AdminVideo(UUID.fromString(video.getString("id")), video.getString("title"), video.getString("ownerSubject"),
+        return new AdminVideo(UUID.fromString(video.getString("id")), video.getString("title"), video.getString("description"), video.getString("ownerSubject"),
                 video.getString("status"), video.getString("processingStatus"), video.getString("publicationStatus"),
                 VideoRepository.instant(video.get("publishedAt")), ModerationService.status(video),
                 VideoRepository.instant(video.get("moderatedAt")), video.getString("moderatedBy"), video.getString("moderationNote"));

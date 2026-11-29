@@ -35,7 +35,7 @@ class DeletionService {
         Instant now = Instant.now();
         var result = mongo.updateFirst(Query.query(Criteria.where("_id").is(id.toString())
                         .and("ownerSubject").is(owner).and("deletedAt").is(null)),
-                new Update().set("deletedAt", Date.from(now)).set("updatedAt", Date.from(now)), "videos");
+                new Update().set("deletedAt", Date.from(now)).set("updatedAt", Date.from(now)).unset("description"), "videos");
         if (result.getModifiedCount() == 1) outbox.enqueueDeleted(id, owner);
     }
 }
