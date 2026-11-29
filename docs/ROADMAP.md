@@ -46,9 +46,9 @@ Le dashboard obligatoire n'est pas conditionné par les extensions OpenSearch ou
 
 - [ ] Compose de développement reproductible puis staging Kubernetes.
 - [ ] Images versionnées, migrations, secrets externes, readiness et rollback vérifiés.
-- [ ] Tests d'autorisation, doublons, événements tardifs, Kafka/Redis indisponibles et restauration.
+- [x] Tests d'autorisation, doublons, événements tardifs, Kafka/Redis indisponibles et restauration. `scripts/smoke-resilience.py --restore` réussi le 29 novembre 2026 sur un projet Compose jetable ([procédures](SAUVEGARDE.md)). Hors CI ; objets S3 non couverts.
 - [ ] Mesurer les scénarios de qualité avec une charge déclarée.
-- [ ] README avec commandes réellement vérifiées sur un checkout propre.
+- [x] README avec commandes réellement vérifiées sur un checkout propre. Clone neuf le 29 novembre 2026 : backend, vérifications Flutter 3.47.7 et console. Le cache d'images Docker était rempli ; la CI construit sans ce cache.
 - [ ] Présentation : choix, alternatives, diagramme, ADRs, démonstration et limites constatées.
 - [ ] Fournir aux parties prenantes les accès de staging appropriés et recueillir leurs retours.
 

@@ -31,6 +31,14 @@ Pour démarrer le fil local avec Redis et Kafka, ajouter les deux fichiers Compo
 docker compose -f infra/compose/compose.yml -f infra/compose/compose.kafka.yml --profile feed up -d --build --wait --wait-timeout 300
 ```
 
+Pile complète sans AWS (vidéo, worker, fil, notifications, analytics) :
+
+```sh
+docker compose -f infra/compose/compose.yml -f infra/compose/compose.kafka.yml -f infra/compose/compose.worker.yml --profile video --profile worker --profile feed up -d --build --wait --wait-timeout 900
+```
+
+Les commandes de lancement du backend ci-dessus, celles de vérification de Flutter et de la console ont été exécutées depuis un clone neuf le 29 novembre 2026 (Windows 11, Docker 28.5.1, cache d'images Docker déjà rempli).
+
 User applique alors ses migrations d'outbox et de verrouillage des relations ; Feed reste non prêt jusqu'au rattrapage initial et à l'activation de son consommateur Kafka.
 
 ## Lire la documentation
@@ -55,6 +63,7 @@ User applique alors ses migrations d'outbox et de verrouillage des relations ; F
 | [Sécurité et modération](docs/SECURITE_ET_MODERATION.md) | Authentification, blocage, retrait et fermeture de compte |
 | [Roadmap](docs/ROADMAP.md) | MVP, phases suivantes et critères de démonstration |
 | [Déploiement](docs/DEPLOYMENT.md) | Compose, Kubernetes et cible cloud |
+| [Sauvegarde et reprise](docs/SAUVEGARDE.md) | Sauvegarder, restaurer, reconstruire Feed et vérifier la résilience |
 | [Démonstration](docs/DEMO.md) | Parcours complet du MVP sur la pile locale avec S3 réel |
 | [ADRs](docs/adr/README.md) | Douze décisions retenues (ADR-001 à ADR-012), dont la stack de référence |
 | [Contribution](CONTRIBUTING.md) | Organisation et vérifications |

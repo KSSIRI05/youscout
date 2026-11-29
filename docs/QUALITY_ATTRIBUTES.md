@@ -37,8 +37,8 @@ La cohérence à terme convient aux projections du feed et aux compteurs. Les é
 | Chat entre clients connectés dans une région | p95 inférieur à 1 s |
 | Disponibilité des API | 99,9 % mensuel, périmètre et exclusions à définir |
 | Worker interrompu après transcodage | Reprise sans publication en double |
-| Kafka indisponible | Outbox conservée ; upload en attente, sans annonce de publication réussie |
+| Kafka indisponible | Outbox conservée ; upload en attente, sans annonce de publication réussie. **Vérifié le 29 novembre 2026** pour suivis et messages (`smoke-resilience.py`) et pour l'outbox Video (`smoke-outbox.py`) |
 | Vidéo désactivée | Refus immédiat de nouvelles autorisations ; accès déjà signé limité à une durée maximale documentée |
-| Redis perdu | Reconstruction du feed et repli limité à des lectures paginées |
+| Redis perdu | Feed répond 503, puis se reconstruit depuis User ([procédure](SAUVEGARDE.md)). **Vérifié le 29 novembre 2026.** Pas de repli en lecture : il servirait des contenus bloqués |
 
 Définir avant les essais le nombre d'utilisateurs simultanés, le débit de publications, les tailles vidéo et le taux d'erreur admissible. Mesurer temps de démarrage vidéo, rebuffering et retard des consommateurs. Les scores comparatifs ne remplacent pas ces mesures. Voir [ADR-001](adr/ADR-001-caracteristiques-prioritaires.md).
