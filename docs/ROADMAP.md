@@ -16,7 +16,7 @@ Implementation status (2026-11-19): the connected Flutter feed reads Feed pages 
 
 Auth (Keycloak), User, Video, Feed, Interaction, Skill/Hashtag ; Gateway, Kafka, bases, stockage et workers FFmpeg constituent le socle de soutien.
 
-- [ ] U01-U14 : comptes, profils, vidéo galerie/caméra, description/tags/skills, suppression, feed, commentaires/réponses et likes. État détaillé : [validation du 22 novembre 2026, corrigée le 28](validation/functional-2026-11-22.md). Restent : U02 (connexion Google/Facebook non livrée), U06 (caméra à vérifier sur appareil), U07 (description) et U14 (annulation) à exécuter sur la pile avec S3 réel.
+- [ ] U01-U14 : comptes, profils, vidéo galerie/caméra, description/tags/skills, suppression, feed, commentaires/réponses et likes. État détaillé : [validation du 22 novembre 2026, corrigée le 28](validation/functional-2026-11-22.md). Restent : U02 (connexion Google/Facebook non livrée), U06 (caméra à vérifier sur appareil).
 - [x] U19-U20 : suivre/ne plus suivre utilisateurs et hashtags. Vérifiées sur la pile intégrée : `smoke-notifications.py` (utilisateur) et `smoke-identity.py` (hashtag) ; [validation du 22 novembre 2026, corrigée le 28](validation/functional-2026-11-22.md).
 - [ ] A05 : interface admin minimale pour le catalogue de skills, avec rôle admin. Console React livrée dans `apps/admin` ; le catalogue s'affiche dans le navigateur sur la pile intégrée et le cycle ajout/modification/désactivation est vérifié par API (`smoke-identity.py`). Reste : ce cycle depuis le navigateur.
 - [x] Feed chronologique avec découverte simple ; fan-out hybride non requis dans cette première livraison. Vérifié : une vidéo publiée apparaît dans le fil d'un autre compte sans abonnement ([validation du 22 novembre 2026](validation/functional-2026-11-22.md)).
@@ -36,7 +36,7 @@ Ce MVP sert à valider le socle ; il ne couvre pas encore tout le périmètre pr
 ## Phase 3 : administration complète puis évolutions
 
 - [x] Admin/Analytics : A01/A02/A06 avec pagination, auteurs et métriques définies. Vérifié sur la pile intégrée : `scripts/smoke-admin.py` (API) et parcours navigateur de la console (2026-11-19 : connexion PKCE, tableau de bord, recherche et liste des comptes, vidéos et commentaires avec auteurs, affichage mobile, déconnexion Keycloak). Limite : l'historique d'activité commence à la rétention Kafka (7 jours).
-- [ ] Vérifier tous les U01-U22 et A01-A06 lors de la validation fonctionnelle. En cours ([validation du 22 novembre 2026, corrigée le 28](validation/functional-2026-11-22.md)) : restent U02, U06 sur appareil, U07/U14/U18 avec S3 réel et A05 depuis le navigateur.
+- [ ] Vérifier tous les U01-U22 et A01-A06 lors de la validation fonctionnelle. En cours ([validation du 22 novembre 2026, corrigée le 28](validation/functional-2026-11-22.md)) : restent U02, U06 sur appareil et A05 depuis le navigateur.
 - [ ] OpenSearch, feed hybride et métriques d'exposition si besoin confirmé.
 - [ ] Multi-région seulement après décision sur réplication, résidence des données, écritures et conflits.
 
