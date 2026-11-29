@@ -16,6 +16,9 @@ spring:
     url: ${SKILL_DB_URL:jdbc:postgresql://localhost:5434/youscout_skill}
     username: ${SKILL_DB_USERNAME:youscout_skill}
     password: ${SKILL_DB_PASSWORD}
+    hikari:
+      # Sous le délai de 10 s de la Gateway : une base arrêtée donne 503 et non un délai dépassé.
+      connection-timeout: 5000
   # Applique les nouvelles migrations et vérifie les empreintes de celles déjà exécutées.
   flyway:
     enabled: true

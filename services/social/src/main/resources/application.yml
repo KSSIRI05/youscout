@@ -5,6 +5,9 @@ spring:
     url: ${SOCIAL_DB_URL:jdbc:postgresql://localhost:5437/youscout_social}
     username: ${SOCIAL_DB_USERNAME:youscout_social}
     password: ${SOCIAL_DB_PASSWORD}
+    hikari:
+      # Sous le délai de 10 s de la Gateway : une base arrêtée donne 503 et non un délai dépassé.
+      connection-timeout: 5000
   flyway:
     enabled: true
   security:

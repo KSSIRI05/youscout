@@ -217,15 +217,19 @@ def redis_lost(tokens, ids):
 
 
 def database_outage(tokens):
-    compose("stop", "social-db")
-    try:
-        status = call("GET", f"/v1/social/videos/{uuid.uuid4()}/likes", tokens["bob"])[0]
-        assert status in (500, 503, 504, 0), f"Unexpected answer without Social's database (HTTP {status})"
-        assert feed_ready(tokens["bob"]) and call("GET", "/v1/users/me", tokens["bob"])[0] == 200, "Social's outage reached other services"
-    finally:
-        healthy("social-db")
-    until(lambda: call("GET", f"/v1/social/videos/{uuid.uuid4()}/likes", tokens["bob"])[0] == 200, "Social recovered", 120)
-    ok(f"without its database Social fails alone (HTTP {status}) and recovers; Feed and User keep answering.")
+    paths = {"user-db": "/v1/users/me", "skill-db": "/v1/skills", "social-db": f"/v1/social/videos/{uuid.uuid4()}/likes",
+             "rating-db": f"/v1/ratings/videos/{uuid.uuid4()}"}
+    for database, path in paths.items():
+        compose("stop", database)
+        try:
+            status = call("GET", path, tokens["bob"])[0]
+            assert status == 503, f"{path} without {database}: HTTP {status} instead of 503"
+            others = {p: call("GET", p, tokens["bob"])[0] for d, p in paths.items() if d != database}
+            assert set(others.values()) == {200} and feed_ready(tokens["bob"]), f"{database} outage reached other reads: {others}"
+        finally:
+            healthy(database)
+        until(lambda: call("GET", path, tokens["bob"])[0] == 200, f"{path} recovered", 120)
+    ok("with User's, Skill's, Social's or Rating's database stopped, that service alone answers 503, then recovers.")
 
 
 def state(tokens, ids):

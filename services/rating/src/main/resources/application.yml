@@ -5,6 +5,9 @@ spring:
     url: ${RATING_DB_URL:jdbc:postgresql://localhost:5438/youscout_rating}
     username: ${RATING_DB_USERNAME:youscout_rating}
     password: ${RATING_DB_PASSWORD}
+    hikari:
+      # Sous le délai de 10 s de la Gateway : une base arrêtée donne 503 et non un délai dépassé.
+      connection-timeout: 5000
   flyway:
     enabled: true
   security:
