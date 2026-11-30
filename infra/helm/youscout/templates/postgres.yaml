@@ -1,0 +1,50 @@
+{{- range $name, $db := .Values.postgres }}
+{{- $context := dict "name" $name "root" $ }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "youscout.labels" $context | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {app.kubernetes.io/name: {{ $name }}}
+  ports: [{name: tcp, port: 5432}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels: {{- include "youscout.labels" $context | nindent 4 }}
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: {{ $name }}}
+  template:
+    metadata:
+      labels: {{- include "youscout.labels" $context | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {fsGroup: 70, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: postgres
+          image: {{ $.Values.postgresImage }}
+          env:
+            - {name: POSTGRES_DB, value: {{ $db.database }}}
+            - {name: POSTGRES_USER, value: {{ $db.database }}}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            {{- include "youscout.secretEnv" (dict "name" "POSTGRES_PASSWORD" "key" $db.passwordKey "root" $) | nindent 12 }}
+          ports: [{containerPort: 5432}]
+          readinessProbe: {exec: {command: [pg_isready, -U, {{ $db.database }}, -d, {{ $db.database }}]}, periodSeconds: 5, timeoutSeconds: 3}
+          livenessProbe: {exec: {command: [pg_isready, -U, {{ $db.database }}, -d, {{ $db.database }}]}, initialDelaySeconds: 30, periodSeconds: 15, timeoutSeconds: 5, failureThreshold: 6}
+          resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 256Mi}}
+          volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: {{ $.Values.storage }}}}
+{{- end }}

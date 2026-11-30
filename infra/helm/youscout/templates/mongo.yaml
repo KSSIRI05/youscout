@@ -1,0 +1,68 @@
+{{- range $name, $db := .Values.mongo }}
+{{- $context := dict "name" $name "root" $ }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "youscout.labels" $context | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {app.kubernetes.io/name: {{ $name }}}
+  ports: [{name: tcp, port: 27017}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels: {{- include "youscout.labels" $context | nindent 4 }}
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: {{ $name }}}
+  template:
+    metadata:
+      labels: {{- include "youscout.labels" $context | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {fsGroup: 999, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: mongo
+          image: {{ $.Values.mongoImage }}
+          command: [mongod, --replSet, rs0, --bind_ip_all, --wiredTigerCacheSizeGB, "0.25"]
+          ports: [{containerPort: 27017}]
+          readinessProbe: {tcpSocket: {port: 27017}, periodSeconds: 5}
+          livenessProbe: {tcpSocket: {port: 27017}, initialDelaySeconds: 30, periodSeconds: 15, failureThreshold: 6}
+          resources: {requests: {cpu: 50m, memory: 192Mi}, limits: {memory: 640Mi}}
+          volumeMounts: [{name: data, mountPath: /data/db}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: {{ $.Values.storage }}}}
+---
+# Replica set à un membre, requis par les transactions ; rejouable. Un nom par révision : un Job est immuable.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}-init-{{ $.Release.Revision }}
+  labels: {{- include "youscout.labels" (dict "name" (printf "%s-init" $name) "root" $) | nindent 4 }}
+spec:
+  backoffLimit: 20
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels: {{- include "youscout.labels" (dict "name" (printf "%s-init" $name) "root" $) | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: init
+          image: {{ $.Values.mongoImage }}
+          command: [mongosh, "mongodb://{{ $name }}:27017/admin?directConnection=true", --quiet, --eval,
+                    "try { rs.status().ok } catch (e) { rs.initiate({_id: 'rs0', members: [{_id: 0, host: '{{ $name }}:27017'}]}) }"]
+{{- end }}

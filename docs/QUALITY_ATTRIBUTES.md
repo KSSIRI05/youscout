@@ -33,8 +33,8 @@ La cohérence à terme convient aux projections du feed et aux compteurs. Les é
 
 | Scénario | Cible initiale à vérifier |
 | --- | --- |
-| Requêtes API ordinaires, hors transfert média | p95 inférieur à 500 ms, région et charge déclarées |
-| Chat entre clients connectés dans une région | p95 inférieur à 1 s |
+| Requêtes API ordinaires, hors transfert média | p95 inférieur à 500 ms, région et charge déclarées. **Mesuré en local : 15 ms à 200 utilisateurs** ([charge](validation/charge-2026-11-30.md)) |
+| Chat entre clients connectés dans une région | p95 inférieur à 1 s. **Mesuré en local : 42 ms** |
 | Disponibilité des API | 99,9 % mensuel, périmètre et exclusions à définir |
 | Worker interrompu après transcodage | Reprise sans publication en double |
 | Kafka indisponible | Outbox conservée ; upload en attente, sans annonce de publication réussie. **Vérifié le 29 novembre 2026** pour suivis et messages (`smoke-resilience.py`) et pour l'outbox Video (`smoke-outbox.py`) |

@@ -1,0 +1,86 @@
+{{- $names := keys .Values.services | sortAlpha }}
+{{- range $name, $service := .Values.services }}
+{{- $context := dict "name" $name "root" $ }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "youscout.labels" $context | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: {{ $name }}}
+  {{- if $service.nodePort }}
+  type: NodePort
+  {{- end }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      {{- if $service.nodePort }}
+      nodePort: {{ index $.Values.nodePorts $service.nodePort }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "youscout.labels" $context | nindent 4 }}
+spec:
+  replicas: {{ $service.replicas | default 1 }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: {app.kubernetes.io/name: {{ $name }}}
+  strategy:
+    {{- if $service.ordered }}
+    type: Recreate
+    {{- else }}
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+    {{- end }}
+  template:
+    metadata:
+      labels: {{- include "youscout.labels" $context | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 40
+      securityContext: {runAsNonRoot: true, runAsUser: 100, runAsGroup: 101, fsGroup: 101, seccompProfile: {type: RuntimeDefault}}
+      initContainers:
+        - name: wait
+          image: {{ $.Values.postgresImage }}
+          command: [sh, -c, "for t in {{ join " " $service.waitFor }}; do until nc -z ${t%%:*} ${t##*:}; do sleep 2; done; done"]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 5m, memory: 8Mi}, limits: {memory: 32Mi}}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "youscout.image" (dict "name" $name "root" $ "tag" $service.tag) }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          ports: [{name: http, containerPort: 8080}]
+          env:
+            - {name: SERVER_PORT, value: "8080"}
+            - {name: JAVA_TOOL_OPTIONS, value: {{ $.Values.jvmOptions | quote }}}
+            - {name: SERVER_SHUTDOWN, value: graceful}
+            - {name: OIDC_ISSUER, value: "{{ $.Values.keycloakUrl }}/realms/youscout"}
+            - {name: OIDC_JWK_SET_URI, value: "http://keycloak:8080/realms/youscout/protocol/openid-connect/certs"}
+            - {name: KAFKA_BOOTSTRAP_SERVERS, value: "kafka:9092"}
+            {{- range $target := $names }}
+            {{- if and (ne $target "gateway") (ne $target "media-worker") }}
+            - {name: {{ upper $target }}_SERVICE_URL, value: "http://{{ $target }}:8080"}
+            {{- end }}
+            {{- end }}
+            {{- range $key, $value := $service.env }}
+            - {name: {{ $key }}, value: {{ $value | quote }}}
+            {{- end }}
+            {{- range $service.secrets }}
+            {{- include "youscout.secretEnv" (dict "name" . "key" . "root" $) | nindent 12 }}
+            {{- end }}
+          startupProbe: {httpGet: {path: /actuator/health/liveness, port: http}, periodSeconds: 5, failureThreshold: 60}
+          livenessProbe: {httpGet: {path: /actuator/health/liveness, port: http}, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 6}
+          readinessProbe: {httpGet: {path: /actuator/health/readiness, port: http}, periodSeconds: 5, timeoutSeconds: 6, failureThreshold: 3}
+          # Laisse la Gateway et kube-proxy retirer le pod avant l'arrêt.
+          lifecycle: {preStop: {exec: {command: [sleep, "5"]}}}
+          resources: {requests: {cpu: 50m, memory: 320Mi}, limits: {memory: 640Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {}}]
+{{- end }}
