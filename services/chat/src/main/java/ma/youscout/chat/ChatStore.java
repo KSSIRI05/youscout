@@ -41,11 +41,13 @@ class ChatStore {
     record Message(String id, String conversationId, long seq, String senderSubject, String recipientSubject,
                    String clientMessageId, String body, Instant acceptedAt, boolean redacted) {}
     record Accepted(Message message, boolean created) {}
-    record History(String conversationId, String peerSubject, long lastSeq, long peerDeliveredSeq, List<Message> messages) {}
+    record History(String conversationId, String peerSubject, long lastSeq, long peerDeliveredSeq, long myReadSeq, long peerReadSeq,
+                   List<Message> messages) {}
     record LastMessage(String senderSubject, String body, long seq, Instant acceptedAt, boolean redacted) {}
     record Conversation(String conversationId, String peerSubject, long lastSeq, long myDeliveredSeq,
-                        long peerDeliveredSeq, LastMessage lastMessage) {}
+                        long peerDeliveredSeq, long myReadSeq, long peerReadSeq, LastMessage lastMessage) {}
     record Delivered(String conversationId, long deliveredSeq, boolean changed) {}
+    record Read(String conversationId, long readSeq, boolean changed, boolean deliveredChanged) {}
 
     private final MongoTemplate mongo;
     private final TransactionTemplate transactions;
@@ -101,7 +103,8 @@ class ChatStore {
         var page = new Query(criteria).with(Sort.by(forward ? Sort.Direction.ASC : Sort.Direction.DESC, "seq")).limit(limit);
         List<Message> messages = mongo.find(page, Document.class, MESSAGES).stream().map(ChatStore::message).toList();
         return new History(id, peer, conversation == null ? 0 : number(conversation, "lastSeq"),
-            conversation == null ? 0 : deliveredSeq(conversation, peer), forward ? messages : messages.reversed());
+            conversation == null ? 0 : deliveredSeq(conversation, peer), conversation == null ? 0 : readSeq(conversation, me),
+            conversation == null ? 0 : readSeq(conversation, peer), forward ? messages : messages.reversed());
     }
 
     List<Conversation> conversations(String me, int limit) {
@@ -113,6 +116,7 @@ class ChatStore {
                 .filter(subject -> !subject.equals(me)).findFirst().orElseThrow();
             Document last = c.get("lastMessage", Document.class);
             return new Conversation(c.getString("_id"), peer, number(c, "lastSeq"), deliveredSeq(c, me), deliveredSeq(c, peer),
+                readSeq(c, me), readSeq(c, peer),
                 new LastMessage(last.getString("senderSubject"), last.getString("body"), number(last, "seq"), instant(last, "acceptedAt"),
                     Boolean.TRUE.equals(last.getBoolean("redacted"))));
         }).toList();
@@ -134,11 +138,28 @@ class ChatStore {
 
     /** Le destinataire confirme avoir reçu la conversation jusqu'à {@code seq} ; la valeur ne fait que croître. */
     Delivered markDelivered(String me, String peer, Object rawSeq) {
-        validateSubject(peer);
-        if (!(rawSeq instanceof Number number) || number.longValue() < 1 || number.doubleValue() != number.longValue())
-            throw bad("La séquence doit être un entier positif.");
-        long seq = number.longValue();
+        long seq = sequence(peer, rawSeq);
         String id = conversationId(me, peer);
+        return inTransaction(() -> new Delivered(id, seq, advanceDelivered(id, me, peer, seq)));
+    }
+
+    /** Le destinataire a ouvert la conversation jusqu'à {@code seq} : lue, donc aussi reçue. La valeur ne fait que croître. */
+    Read markRead(String me, String peer, Object rawSeq) {
+        long seq = sequence(peer, rawSeq);
+        String id = conversationId(me, peer);
+        return inTransaction(() -> {
+            // Lu avant d'avancer la réception : une ancienne conversation sans readSeq s'appuie sur deliveredSeq.
+            Document before = mongo.findById(id, Document.class, CONVERSATIONS);
+            boolean changed = before == null || readSeq(before, me) < seq;
+            boolean delivered = advanceDelivered(id, me, peer, seq);
+            if (changed) mongo.updateFirst(query(where("_id").is(id).and("members").elemMatch(where("subject").is(me))),
+                new Update().max("members.$.readSeq", seq), CONVERSATIONS);
+            return new Read(id, seq, changed, delivered);
+        });
+    }
+
+    /** MessageDelivered v1 part dans la transaction qui avance l'accusé ; un accusé répété n'émet rien. */
+    private boolean advanceDelivered(String id, String me, String peer, long seq) {
         var update = mongo.updateFirst(query(where("_id").is(id).and("lastSeq").gte(seq)
                 .and("members").elemMatch(where("subject").is(me))),
             new Update().max("members.$.deliveredSeq", seq), CONVERSATIONS);
@@ -146,7 +167,39 @@ class ChatStore {
             if (mongo.findById(id, Document.class, CONVERSATIONS) == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversation introuvable.");
             throw bad("Cette séquence n'existe pas encore dans la conversation.");
         }
-        return new Delivered(id, seq, update.getModifiedCount() > 0);
+        if (update.getModifiedCount() == 0) return false;
+        Date now = Date.from(Instant.now().truncatedTo(ChronoUnit.MILLIS));
+        enqueue("MessageDelivered", id, me, now, new Document("conversationId", id).append("seq", seq)
+            .append("recipientSubject", me).append("senderSubject", peer).append("deliveredAt", now.toInstant().toString()));
+        return true;
+    }
+
+    private void enqueue(String type, String conversation, String actor, Date now, Document data) {
+        String eventId = UUID.randomUUID().toString();
+        var event = new Document("eventId", eventId).append("eventType", type).append("eventVersion", 1)
+            .append("occurredAt", now.toInstant().toString()).append("producer", "chat-service").append("data", data);
+        // senderSubject : compte à l'origine de l'événement, pour l'effacement à la fermeture (U22).
+        mongo.insert(new Document("_id", eventId).append("key", conversation).append("payload", event)
+            .append("senderSubject", actor).append("createdAt", now).append("nextAttemptAt", now)
+            .append("publishedAt", null).append("attempts", 0), OUTBOX);
+    }
+
+    private <T> T inTransaction(java.util.function.Supplier<T> work) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return transactions.execute(status -> work.get());
+            } catch (RuntimeException failure) {
+                if (attempt >= MAX_ATTEMPTS || !transientTransaction(failure)) throw failure;
+            }
+            pause(attempt);
+        }
+    }
+
+    private static long sequence(String peer, Object rawSeq) {
+        validateSubject(peer);
+        if (!(rawSeq instanceof Number number) || number.longValue() < 1 || number.doubleValue() != number.longValue())
+            throw bad("La séquence doit être un entier positif.");
+        return number.longValue();
     }
 
     static String conversationId(String a, String b) {
@@ -162,8 +215,8 @@ class ChatStore {
         String first = sender.compareTo(recipient) < 0 ? sender : recipient;
         String second = first.equals(sender) ? recipient : sender;
         mongo.upsert(query(where("_id").is(id)), new Update()
-            .setOnInsert("members", List.of(new Document("subject", first).append("deliveredSeq", 0L),
-                new Document("subject", second).append("deliveredSeq", 0L)))
+            .setOnInsert("members", List.of(new Document("subject", first).append("deliveredSeq", 0L).append("readSeq", 0L),
+                new Document("subject", second).append("deliveredSeq", 0L).append("readSeq", 0L)))
             .setOnInsert("lastSeq", 0L), CONVERSATIONS);
     }
 
@@ -177,15 +230,9 @@ class ChatStore {
             .append("body", body).append("acceptedAt", now);
         mongo.insert(message, MESSAGES);
         // MessageAccepted v1 part dans la même transaction que le message ; sans texte, pour Notification.
-        String eventId = UUID.randomUUID().toString();
-        var event = new Document("eventId", eventId).append("eventType", "MessageAccepted").append("eventVersion", 1)
-            .append("occurredAt", now.toInstant().toString()).append("producer", "chat-service")
-            .append("data", new Document("messageId", message.getString("_id")).append("conversationId", conversation)
-                .append("seq", seq).append("senderSubject", sender).append("recipientSubject", recipient)
-                .append("acceptedAt", now.toInstant().toString()));
-        mongo.insert(new Document("_id", eventId).append("key", conversation).append("payload", event)
-            .append("senderSubject", sender).append("createdAt", now).append("nextAttemptAt", now)
-            .append("publishedAt", null).append("attempts", 0), OUTBOX);
+        enqueue("MessageAccepted", conversation, sender, now, new Document("messageId", message.getString("_id"))
+            .append("conversationId", conversation).append("seq", seq).append("senderSubject", sender)
+            .append("recipientSubject", recipient).append("acceptedAt", now.toInstant().toString()));
         mongo.updateFirst(query(where("_id").is(conversation)), new Update().set("lastMessageAt", now)
             .set("lastMessage", new Document("senderSubject", sender).append("body", body).append("seq", seq).append("acceptedAt", now)),
             CONVERSATIONS);
@@ -211,6 +258,12 @@ class ChatStore {
     private static long deliveredSeq(Document conversation, String subject) {
         return conversation.getList("members", Document.class).stream().filter(m -> subject.equals(m.getString("subject")))
             .findFirst().map(m -> number(m, "deliveredSeq")).orElse(0L);
+    }
+
+    /** Avant l'état « lu », une conversation reçue était une conversation ouverte : elle compte comme lue. */
+    private static long readSeq(Document conversation, String subject) {
+        return conversation.getList("members", Document.class).stream().filter(m -> subject.equals(m.getString("subject")))
+            .findFirst().map(m -> number(m, m.get("readSeq") == null ? "deliveredSeq" : "readSeq")).orElse(0L);
     }
 
     private static long number(Document d, String key) { return ((Number) d.get(key)).longValue(); }

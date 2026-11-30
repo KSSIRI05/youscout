@@ -58,6 +58,25 @@ def main():
         wait_for(lambda: psql("notification-db", "youscout_notification",
                               "SELECT string_agg(DISTINCT push_status, ',') FROM notifications WHERE recipient_subject = :'subject';",
                               ids["alice"]) == "DISABLED", "Push status not recorded (expected DISABLED without FCM)")
+        # Reçu puis lu : Bob voit la position d'Alice ; MessageDelivered traverse Kafka sans quarantaine ni nouvelle notification.
+        rejected = psql("notification-db", "youscout_notification", "SELECT count(*) FROM notification_rejected_messages;", ids["alice"])
+        assert call("POST", f"/v1/conversations/{ids['bob']}/delivered", alice, {"seq": 1})[0] == 200
+        page = call("GET", f"/v1/conversations/{ids['alice']}/messages", bob)[1]
+        assert (page["peerDeliveredSeq"], page["peerReadSeq"]) == (1, 0), page
+        assert call("POST", f"/v1/conversations/{ids['bob']}/read", alice, {"seq": 2}) == (200, {"conversationId": page["conversationId"], "readSeq": 2, "changed": True})
+        page = call("GET", f"/v1/conversations/{ids['alice']}/messages", bob)[1]
+        assert (page["peerDeliveredSeq"], page["peerReadSeq"]) == (2, 2), page
+        events = lambda: subprocess.run([*COMPOSE, "exec", "-T", "chat-mongo", "mongosh", "--quiet", "youscout_chat", "--eval",  # noqa: E731
+            f"print(db.chat_outbox.find({{'payload.eventType': 'MessageDelivered', 'payload.data.recipientSubject': '{ids['alice']}', publishedAt: {{$ne: null}}}}).toArray().map(e => e._id).join(','))"],
+            capture_output=True, text=True, timeout=30).stdout.strip().split(",")
+        wait_for(lambda: len([e for e in events() if e]) == 2, "MessageDelivered not published")
+        wanted = ",".join(f"'{uuid.UUID(e)}'" for e in events())
+        wait_for(lambda: psql("notification-db", "youscout_notification", f"SELECT count(*) FROM notification_inbox WHERE event_id IN ({wanted});", ids["alice"]) == "2",
+                 "Notification did not consume MessageDelivered")
+        assert psql("notification-db", "youscout_notification", "SELECT count(*) FROM notification_rejected_messages;", ids["alice"]) == rejected
+        assert call("GET", "/v1/notifications/unread-count", alice)[1] == {"count": 2}
+        print("PASS: delivery and read positions are visible to the sender; MessageDelivered is published and accepted.", flush=True)
+
         # U20 : ne plus suivre, répété sans erreur, puis suivre de nouveau pour que le blocage ait un lien à retirer.
         for _ in range(2):
             assert call("DELETE", f"/v1/users/{ids['alice']}/follow", bob)[0] == 200

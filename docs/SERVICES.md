@@ -12,7 +12,7 @@ Ces services constituent la cible. La Gateway et les profils personnels persista
 | Interaction | `/v1/videos/{id}/comments`, réponses, likes et annulation | MongoDB `interaction`, Redis dédié aux compteurs | CommentCreated, CommentDeleted, LikeChanged |
 | Rating | `/v1/ratings/videos/{id}`, création/modification/retrait de notes par compétence | PostgreSQL `rating` | RatingChanged (à venir) |
 | Feed | `/v1/feed`, vue de lecture classée et paginée | Redis `feed`, projections reconstruisibles | Consomme publications, relations, retraits et interactions |
-| Chat | `/v1/conversations`, historique et envoi de secours ; WebSocket `/v1/chat/ws` via la Gateway ([détails](../services/chat/README.md)) | MongoDB `chat`, Redis Pub/Sub entre instances | MessageAccepted, MessageDelivered (à venir) |
+| Chat | `/v1/conversations`, historique et envoi de secours ; WebSocket `/v1/chat/ws` via la Gateway ([détails](../services/chat/README.md)) | MongoDB `chat`, Redis Pub/Sub entre instances | MessageAccepted, MessageDelivered |
 | Skill/Hashtag | `/v1/skills`, `/v1/hashtags`, catalogue et abonnements hashtags | PostgreSQL `skill` | SkillChanged, HashtagFollowed, HashtagDisabled |
 | Moderation | `/v1/reports`, décisions admin, suivi d'application | PostgreSQL `moderation`, journal de décisions | ModerationActionRequested, ModerationActionApplied |
 | Notification | `/v1/notifications`, boîte, non lus, appareils, envoi push ([service](../services/notification/README.md)) | PostgreSQL `notification`, jetons chiffrés/accès restreint | Consomme UserRelationChanged, UserAccountChanged, VideoPublished, VideoDeleted, VideoLiked, CommentAdded, MessageAccepted ; conserve statut de livraison |

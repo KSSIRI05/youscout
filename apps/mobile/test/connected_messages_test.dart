@@ -14,7 +14,10 @@ class SignedIn extends AuthDriver {
   @override
   Future<SessionTokens?> resume() async => null;
   @override
-  Future<SessionTokens?> login({bool register = false}) async => SessionTokens(
+  Future<SessionTokens?> login({
+    bool register = false,
+    bool reauthenticate = false,
+  }) async => SessionTokens(
     'access-chat',
     'refresh-chat',
     DateTime.now().add(const Duration(minutes: 5)),
@@ -117,16 +120,43 @@ void main() {
     channel.push({'type': 'message', 'message': message(3)});
     await tester.pumpAndSettle();
     expect(find.text('Message 3'), findsOneWidget);
-    expect(channel.sent.where((f) => f['type'] == 'delivered').last, {
-      'type': 'delivered',
+    expect(channel.sent.where((f) => f['type'] == 'read').last, {
+      'type': 'read',
       'peer': 'bob',
       'seq': 3,
     });
+    channel.push({
+      'type': 'read',
+      'conversationId': 'conv',
+      'peerSubject': 'bob',
+      'seq': 2,
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Lu'), findsOneWidget);
+    expect(find.text('Reçu'), findsNothing);
+
+    // En arrière-plan, un message est reçu mais pas lu ; il l'est au retour.
+    final reads = channel.sent.where((f) => f['type'] == 'read').length;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    channel.push({'type': 'message', 'message': message(4)});
+    await tester.pumpAndSettle();
+    expect(channel.sent.last, {'type': 'delivered', 'peer': 'bob', 'seq': 4});
+    expect(channel.sent.where((f) => f['type'] == 'read').length, reads);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(channel.sent.last, {'type': 'read', 'peer': 'bob', 'seq': 4});
+    // Un message d'une autre conversation est seulement reçu.
+    channel.push({
+      'type': 'message',
+      'message': {...message(9, from: 'carol'), 'recipientSubject': 'alice'},
+    });
+    await tester.pumpAndSettle();
+    expect(channel.sent.last, {'type': 'delivered', 'peer': 'carol', 'seq': 9});
 
     // Le texte d'un expéditeur dont le compte est fermé est remplacé (U22).
     channel.push({
       'type': 'message',
-      'message': {...message(4), 'body': '', 'redacted': true},
+      'message': {...message(5), 'body': '', 'redacted': true},
     });
     await tester.pumpAndSettle();
     expect(find.text(deletedText), findsOneWidget);

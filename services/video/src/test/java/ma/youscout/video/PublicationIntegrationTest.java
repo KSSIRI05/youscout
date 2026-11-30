@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.*;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Testcontainers
 class PublicationIntegrationTest {
-    @Container static final MongoDBContainer mongoDb = new MongoDBContainer("mongo:7").withReplicaSet();
+    @Container static final MongoDBContainer mongoDb = new MongoDBContainer("mongo:7.0.45").withReplicaSet();
     static final OidcFixture oidc = new OidcFixture();
     static final HttpClient client = HttpClient.newHttpClient();
     @Autowired MongoTemplate mongo;

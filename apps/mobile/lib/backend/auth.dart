@@ -37,7 +37,12 @@ class SessionTokens {
 /// Les jetons restent en mémoire ; seul l'état temporaire PKCE traverse la redirection web.
 abstract class AuthDriver {
   Future<SessionTokens?> resume();
-  Future<SessionTokens?> login({bool register = false});
+
+  /// [reauthenticate] redemande le mot de passe même si la session Keycloak est ouverte.
+  Future<SessionTokens?> login({
+    bool register = false,
+    bool reauthenticate = false,
+  });
   Future<SessionTokens> refresh(SessionTokens tokens);
   Future<void> logout(SessionTokens tokens);
   void dispose();

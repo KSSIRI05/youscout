@@ -25,8 +25,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Testcontainers
 class ChatIntegrationTest {
-    @Container static final MongoDBContainer mongoDb = new MongoDBContainer("mongo:7").withReplicaSet();
-    @Container static final GenericContainer<?> redis = new GenericContainer<>("redis:7.4-alpine").withExposedPorts(6379);
+    @Container static final MongoDBContainer mongoDb = new MongoDBContainer("mongo:7.0.45").withReplicaSet();
+    @Container static final GenericContainer<?> redis = new GenericContainer<>("redis:7.4.12-alpine").withExposedPorts(6379);
     static final OidcFixture oidc = new OidcFixture();
     static final HttpClient client = HttpClient.newHttpClient();
     @Autowired MongoTemplate mongo;
@@ -87,6 +87,63 @@ class ChatIntegrationTest {
         assertThat(read(list, "$[0].peerDeliveredSeq", Integer.class)).isEqualTo(3);
         assertThat(read(list, "$[0].lastMessage.body", String.class)).isEqualTo("Ça va ?");
         assertThat(read(rest("GET", "/v1/conversations", oidc.token("carol"), null), "$.length()", Integer.class)).isZero();
+    }
+
+    @Test void readingAdvancesOnlyForwardCountsAsDeliveredAndRecordsOneEvent() throws Exception {
+        String alice = oidc.token("alice"), bob = oidc.token("bob");
+        for (int n = 1; n <= 3; n++) post(alice, "bob", "r-" + n, "Secret " + n);
+        assertThat(rest("POST", "/v1/conversations/alice/delivered", bob, "{\"seq\":2}").statusCode()).isEqualTo(200);
+        assertThat(rest("POST", "/v1/conversations/alice/delivered", bob, "{\"seq\":1}").statusCode()).isEqualTo(200);
+        var page = rest("GET", "/v1/conversations/bob/messages", alice, null);
+        assertThat(read(page, "$.peerDeliveredSeq", Integer.class)).isEqualTo(2);
+        assertThat(read(page, "$.peerReadSeq", Integer.class)).isZero();
+
+        assertThat(read(rest("POST", "/v1/conversations/alice/read", bob, "{\"seq\":3}"), "$.changed", Boolean.class)).isTrue();
+        assertThat(read(rest("POST", "/v1/conversations/alice/read", bob, "{\"seq\":1}"), "$.changed", Boolean.class)).isFalse();
+        page = rest("GET", "/v1/conversations/bob/messages", alice, null);
+        assertThat(read(page, "$.peerReadSeq", Integer.class)).isEqualTo(3);
+        assertThat(read(page, "$.peerDeliveredSeq", Integer.class)).isEqualTo(3);
+        assertThat(read(rest("GET", "/v1/conversations", bob, null), "$[0].myReadSeq", Integer.class)).isEqualTo(3);
+        for (String body : List.of("{\"seq\":4}", "{\"seq\":0}", "{\"seq\":1.5}", "{}"))
+            assertThat(rest("POST", "/v1/conversations/alice/read", bob, body).statusCode()).isEqualTo(400);
+        assertThat(rest("POST", "/v1/conversations/carol/read", bob, "{\"seq\":1}").statusCode()).isEqualTo(404);
+
+        var events = mongo.find(new org.springframework.data.mongodb.core.query.Query(org.springframework.data.mongodb.core.query.Criteria
+            .where("payload.eventType").is("MessageDelivered")).with(org.springframework.data.domain.Sort.by("createdAt")), org.bson.Document.class, ChatStore.OUTBOX);
+        assertThat(events).extracting(e -> e.getEmbedded(List.of("payload", "data", "seq"), Number.class).longValue()).containsExactlyInAnyOrder(2L, 3L);
+        assertThat(events.getFirst().get("payload", org.bson.Document.class).get("data", org.bson.Document.class).keySet())
+            .containsExactlyInAnyOrder("conversationId", "seq", "recipientSubject", "senderSubject", "deliveredAt");
+        assertThat(events.toString()).doesNotContain("Secret");
+    }
+
+    @Test void conversationsFromBeforeReadReceiptsStartAtWhatWasDelivered() throws Exception {
+        String alice = oidc.token("alice"), bob = oidc.token("bob");
+        post(alice, "bob", "old-1", "Ancien");
+        rest("POST", "/v1/conversations/alice/delivered", bob, "{\"seq\":1}");
+        mongo.updateMulti(new org.springframework.data.mongodb.core.query.Query(), new org.springframework.data.mongodb.core.query.Update()
+            .unset("members.$[].readSeq"), ChatStore.CONVERSATIONS);
+        assertThat(read(rest("GET", "/v1/conversations/bob/messages", alice, null), "$.peerReadSeq", Integer.class)).isEqualTo(1);
+        post(alice, "bob", "old-2", "Nouveau");
+        assertThat(read(rest("POST", "/v1/conversations/alice/read", bob, "{\"seq\":2}"), "$.changed", Boolean.class)).isTrue();
+        assertThat(read(rest("GET", "/v1/conversations/bob/messages", alice, null), "$.peerReadSeq", Integer.class)).isEqualTo(2);
+    }
+
+    @Test void concurrentReadsAndSendsKeepOneEventPerStep() throws Exception {
+        String alice = oidc.token("alice"), bob = oidc.token("bob");
+        post(alice, "bob", "c-0", "Salut");
+        var work = new java.util.ArrayList<java.util.concurrent.CompletableFuture<Integer>>();
+        for (int n = 1; n <= 8; n++) {
+            int id = n;
+            work.add(java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    return id % 2 == 0 ? post(alice, "bob", "c-" + id, "Suite").statusCode()
+                        : rest("POST", "/v1/conversations/alice/read", bob, "{\"seq\":1}").statusCode();
+                } catch (Exception error) { throw new RuntimeException(error); }
+            }));
+        }
+        for (var one : work) assertThat(one.join()).isIn(200, 201);
+        assertThat(mongo.count(new org.springframework.data.mongodb.core.query.Query(org.springframework.data.mongodb.core.query.Criteria
+            .where("payload.eventType").is("MessageDelivered")), ChatStore.OUTBOX)).isEqualTo(1);
     }
 
     @Test void eachNewMessageRecordsOneMessageAcceptedEventWithoutItsText() throws Exception {
@@ -183,6 +240,8 @@ class ChatIntegrationTest {
             assertThat(JsonPath.<Boolean>read(alice.next("accepted"), "$.created")).isFalse();
             bob.send("{\"type\":\"delivered\",\"peer\":\"alice\",\"seq\":1}");
             assertThat(JsonPath.<Integer>read(alice.next("delivered"), "$.seq")).isEqualTo(1);
+            bob.send("{\"type\":\"read\",\"peer\":\"alice\",\"seq\":1}");
+            assertThat(JsonPath.<Integer>read(alice.next("read"), "$.seq")).isEqualTo(1);
             bob.send("{\"type\":\"ping\"}");
             assertThat(bob.next("pong")).contains("pong");
             assertThat(bob.frames.stream().filter(f -> f.startsWith("{\"type\":\"message\"")).count()).isEqualTo(1);

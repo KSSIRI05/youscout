@@ -338,6 +338,22 @@ class _ProfileEditorState extends State<ProfileEditor> {
                 },
           child: const Text('Fermer mon compte'),
         ),
+        if (widget.session.closureNeedsLogin) ...[
+          const SizedBox(height: 14),
+          const ScoutNotice(
+            'Pour ta sécurité, saisis de nouveau ton mot de passe. Ton compte '
+            'n’a pas été fermé : recommence ensuite la fermeture.',
+            key: Key('close-account-login-notice'),
+          ),
+          const SizedBox(height: 8),
+          FilledButton(
+            key: const Key('close-account-login'),
+            onPressed: widget.session.busy
+                ? null
+                : widget.session.reauthenticate,
+            child: const Text('Confirmer mon identité'),
+          ),
+        ],
       ],
     );
   }

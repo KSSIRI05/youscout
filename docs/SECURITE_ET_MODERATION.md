@@ -27,6 +27,7 @@ User persiste le blocage ; les projections sont mises à jour par événements v
 
 Implémentée (U22). Le joueur saisit `FERMER` après l'explication des conséquences ; User orchestre ensuite un workflow suivi :
 
+0. **Connexion récente** : User exige un `auth_time` de moins de 5 minutes (428 sinon), que le renouvellement de jeton ne prolonge pas ; l'application renvoie le joueur saisir son mot de passe (`prompt=login`).
 1. **Immédiatement** : le compte passe `CLOSING` (événement `UserAccountChanged`, Feed masque ses vidéos), User refuse ses actions même avec un jeton encore valide (403, donc aussi Social, Rating et Chat via `feed-relations`), son profil devient introuvable, Keycloak désactive le compte et ferme ses sessions.
 2. **Après expiration des jetons déjà émis** (6 min ; 5 min de durée de vie plus une marge), User appelle `DELETE /internal/accounts/{subject}` de chaque service avec son compte de service (rôle realm `account-closure`, route absente de la Gateway) : Video supprime toutes ses vidéos (`VideoDeleted`, retrait du fil et nettoyage S3 par le worker), Social supprime ses likes et vide puis masque ses commentaires, Rating supprime ses notes, Chat efface le texte de ses messages, Skill retire ses abonnements aux hashtags.
 3. **Ensuite** : le compte Keycloak est supprimé (l'e-mail redevient libre), suivis et blocages sont retirés avec leurs événements, le profil devient « Compte fermé » `CLOSED`.

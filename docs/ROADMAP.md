@@ -6,11 +6,11 @@ Implementation status (2026-11-19): the connected Flutter feed reads Feed pages 
 
 ## Phase 0 : valider le socle
 
-- [ ] Figer versions stables compatibles du JDK, Spring Boot/Cloud, Flutter et infrastructures.
-- [ ] Créer monorepo, gabarit Spring Boot, conventions REST/événements et CI.
-- [ ] Prototyper OIDC/PKCE sur mobile, upload direct et lecture vidéo sur appareils cibles.
-- [ ] Valider transaction/outbox MongoDB avec replica set et consommateur idempotent.
-- [ ] Définir taille/durée média, notation, règles de blocage, rétention et scénarios de charge.
+- [x] Figer versions stables compatibles du JDK, Spring Boot/Cloud, Flutter et infrastructures. Java 21 (image Temurin 21.0.13.1), Spring Boot et Spring Cloud dans `pom.xml`, Flutter 3.47.7 en CI, images PostgreSQL, MongoDB, Redis, Kafka et Keycloak à version exacte. Tags, pas digests.
+- [x] Créer monorepo, gabarit Spring Boot, conventions REST/événements et CI. Dix services, gateway et worker sur le même Dockerfile, contrats OpenAPI et JSON Schema, trois workflows.
+- [ ] Prototyper OIDC/PKCE sur mobile, upload direct et lecture vidéo sur appareils cibles. Vérifié sur le web ; appareils Android et iOS non vérifiés.
+- [x] Valider transaction/outbox MongoDB avec replica set et consommateur idempotent. Tests Video et Chat sur replica set réel, `smoke-outbox.py`, `smoke-worker.py` et `smoke-resilience.py`.
+- [ ] Définir taille/durée média, notation, règles de blocage, rétention et scénarios de charge. Définis et appliqués : 100 Mio, 180 s, note de 1 à 5, blocages, charge déclarée. Reste : rétention, à confirmer par le produit ([sécurité](SECURITE_ET_MODERATION.md)).
 
 ## Phase 1 : MVP technique - six services logiques
 
@@ -29,8 +29,8 @@ Ce MVP sert à valider le socle ; il ne couvre pas encore tout le périmètre pr
 
 - [x] Rating : U15, note de 1 à 5 par compétence, unique par évaluateur, modifiable et retirable ([service](../services/rating/README.md)). `RatingChanged` reste à émettre quand un consommateur existera.
 - [ ] Moderation : U16/U17, A03/A04, état d'application et retrait média/CDN. U16/U17/A03/A04 vérifiées sur la pile intégrée ([validation du 22 novembre 2026](validation/functional-2026-11-22.md)). Livré : signalement des vidéos et commentaires, file d'administration, retrait/rétablissement des vidéos (Video, Feed) et retrait des commentaires, décisions journalisées. Désactivation des comptes (Keycloak, profil, fil) et des hashtags livrée. Commentaires d'un compte désactivé masqués et signalements fermés par le retrait de la vidéo (Social consomme User et Video), vérifiés avec S3 réel le 29 novembre 2026. Pas de service Moderation dédié ([ADR-012](adr/ADR-012-moderation-dans-les-services-proprietaires.md)). Reste : retrait média/CDN (une URL déjà signée reste valable jusqu'à son expiration).
-- [x] User/Chat : U18, blocage effectivement appliqué (fil, likes, commentaires, notes et messages, vérifié auprès de User à chaque écriture) ; U21, persistance, reconnexion et déduplication ([service Chat](../services/chat/README.md)). Restent : état « lu » et événement MessageDelivered ; MessageAccepted alimente Notification.
-- [x] U22 : fermeture de compte orchestrée avec confirmations et rétention définie ([sécurité](SECURITE_ET_MODERATION.md#fermeture-de-compte)). Vérifiée sur la pile intégrée (`scripts/smoke-closure.py`) le 19 novembre 2026. Restent : rétention des sauvegardes, réauthentification récente.
+- [x] User/Chat : U18, blocage effectivement appliqué (fil, likes, commentaires, notes et messages, vérifié auprès de User à chaque écriture) ; U21, persistance, reconnexion et déduplication ([service Chat](../services/chat/README.md)). État « lu » et `MessageDelivered` livrés et vérifiés sur la pile intégrée le 30 novembre 2026. Reste : push FCM (voir Notification).
+- [x] U22 : fermeture de compte orchestrée avec confirmations et rétention définie ([sécurité](SECURITE_ET_MODERATION.md#fermeture-de-compte)). Vérifiée sur la pile intégrée (`scripts/smoke-closure.py`) le 19 novembre 2026. Connexion de moins de 5 minutes exigée, vérifiée avec de vrais jetons Keycloak le 30 novembre 2026. Durée de rétention des sauvegardes (`backup.py --keep`) à confirmer.
 - [ ] Notification : push optionnel, distinct de la livraison des messages. Livré : [service Notification](../services/notification/README.md) alimenté par User, Video, Social et Chat (outbox), boîte et badge dans Flutter, effacement à la fermeture ; boîte vérifiée sur la pile intégrée (`scripts/smoke-notifications.py`) le 19 novembre 2026. Reste : push FCM sur appareil (projet Firebase, jeton dans Flutter), non vérifié.
 
 ## Phase 3 : administration complète puis évolutions

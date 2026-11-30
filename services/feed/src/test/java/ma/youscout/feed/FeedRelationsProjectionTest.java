@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** Exécute le script Lua de projection sur un vrai Redis. */
 @Testcontainers
 class FeedRelationsProjectionTest {
-    @Container static final GenericContainer<?> redisContainer = new GenericContainer<>("redis:7.4-alpine").withExposedPorts(6379);
+    @Container static final GenericContainer<?> redisContainer = new GenericContainer<>("redis:7.4.12-alpine").withExposedPorts(6379);
     static LettuceConnectionFactory connections;
     StringRedisTemplate redis;
     FeedRelationsProjection projection;

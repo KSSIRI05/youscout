@@ -34,7 +34,7 @@ import static org.mockito.Mockito.when;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Testcontainers
 class ProcessingResultsIntegrationTest {
-    @Container static final MongoDBContainer mongoDb = new MongoDBContainer("mongo:7").withReplicaSet();
+    @Container static final MongoDBContainer mongoDb = new MongoDBContainer("mongo:7.0.45").withReplicaSet();
     @Container static final KafkaContainer kafka = new KafkaContainer("apache/kafka:4.1.2");
     static final OidcFixture oidc = new OidcFixture();
     @Autowired MongoTemplate mongo;

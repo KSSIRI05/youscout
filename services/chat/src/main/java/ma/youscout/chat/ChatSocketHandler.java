@@ -103,6 +103,10 @@ class ChatSocketHandler extends TextWebSocketHandler {
                     if (delivered.changed()) relay.publish(Set.of(peer), null,
                         frame("delivered", "conversationId", delivered.conversationId(), "peerSubject", me, "seq", delivered.deliveredSeq()));
                 }
+                case "read" -> {
+                    String peer = frame.get("peer") instanceof String value ? value : null;
+                    ConversationController.announce(relay, store.markRead(me, peer, frame.get("seq")), me, peer);
+                }
                 case "ping" -> reply(client, frame("pong"));
                 default -> reply(client, error(clientMessageId, 400, "Type de trame inconnu."));
             }

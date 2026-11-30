@@ -80,11 +80,22 @@ final class OidcFixture {
     String profileToken(String subject, String name, String username) {
         return token(base(), "youscout-api", Instant.now().plusSeconds(300), false, subject, name, username);
     }
+    /** Jeton d'une session dont la saisie des identifiants date de {@code authTime} (null : claim absent). */
+    String sessionToken(String subject, Object authTime) {
+        try {
+            var claims = new JWTClaimsSet.Builder().issuer(base()).audience("youscout-api").subject(subject)
+                .issueTime(Date.from(Instant.now())).expirationTime(Date.from(Instant.now().plusSeconds(300)))
+                .claim("auth_time", authTime).claim("realm_access", java.util.Map.of("roles", java.util.List.of("user"))).build();
+            var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("test-key").build(), claims);
+            jwt.sign(new RSASSASigner(key));
+            return jwt.serialize();
+        } catch (Exception e) { throw new IllegalStateException(e); }
+    }
     private String token(String issuer, String audience, Instant expiry, boolean wrongKey,
                          String subject, String name, String username) {
         try {
             var claims = new JWTClaimsSet.Builder().issuer(issuer).audience(audience).subject(subject)
-                .claim("name", name).claim("preferred_username", username).issueTime(Date.from(Instant.now().minusSeconds(600)))
+                .claim("auth_time", Instant.now().getEpochSecond()).claim("name", name).claim("preferred_username", username).issueTime(Date.from(Instant.now().minusSeconds(600)))
                 .claim("realm_access", java.util.Map.of("roles", java.util.List.of("user")))
                 .expirationTime(Date.from(expiry)).build();
             var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("test-key").build(), claims);

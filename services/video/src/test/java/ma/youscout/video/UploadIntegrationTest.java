@@ -41,7 +41,7 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Testcontainers
 class UploadIntegrationTest {
-    @Container static final MongoDBContainer mongoDb = new MongoDBContainer("mongo:7").withReplicaSet();
+    @Container static final MongoDBContainer mongoDb = new MongoDBContainer("mongo:7.0.45").withReplicaSet();
     static final OidcFixture oidc = new OidcFixture();
     static final HttpClient client = HttpClient.newHttpClient();
     static final String INPUT = "{\"title\":\" Mon talent \",\"contentType\":\"video/mp4\",\"sizeBytes\":12}";

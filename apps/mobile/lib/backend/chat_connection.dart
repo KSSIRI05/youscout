@@ -64,6 +64,7 @@ class ChatConnection extends ChangeNotifier {
   ChatLink link = ChatLink.connecting;
   final _messages = StreamController<DirectMessage>.broadcast();
   final _delivered = StreamController<({String peer, int seq})>.broadcast();
+  final _read = StreamController<({String peer, int seq})>.broadcast();
   final _reconnected = StreamController<void>.broadcast();
   final Map<String, Completer<DirectMessage>> _pending = {};
   ChatChannel? _channel;
@@ -73,6 +74,7 @@ class ChatConnection extends ChangeNotifier {
 
   Stream<DirectMessage> get messages => _messages.stream;
   Stream<({String peer, int seq})> get delivered => _delivered.stream;
+  Stream<({String peer, int seq})> get read => _read.stream;
   Stream<void> get reconnected => _reconnected.stream;
 
   static String newClientMessageId() {
@@ -162,6 +164,11 @@ class ChatConnection extends ChangeNotifier {
           peer: frame['peerSubject'] as String,
           seq: (frame['seq'] as num).toInt(),
         ));
+      case 'read':
+        _read.add((
+          peer: frame['peerSubject'] as String,
+          seq: (frame['seq'] as num).toInt(),
+        ));
       case 'error':
         final status = (frame['status'] as num?)?.toInt() ?? 503;
         _pending
@@ -232,6 +239,13 @@ class ChatConnection extends ChangeNotifier {
     }
   }
 
+  /// La conversation est affichée jusqu'à [seq] ; l'interlocuteur voit « Lu ».
+  void markRead(String peer, int seq) {
+    if (_ready) {
+      _channel?.send(jsonEncode({'type': 'read', 'peer': peer, 'seq': seq}));
+    }
+  }
+
   void _setLink(ChatLink value) {
     if (link == value || _disposed) return;
     link = value;
@@ -252,6 +266,7 @@ class ChatConnection extends ChangeNotifier {
     _pending.clear();
     _messages.close();
     _delivered.close();
+    _read.close();
     _reconnected.close();
     super.dispose();
   }

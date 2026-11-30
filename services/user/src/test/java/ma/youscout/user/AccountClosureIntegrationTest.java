@@ -173,6 +173,22 @@ class AccountClosureIntegrationTest {
         get("/v1/users/admin/accounts/alice/closure", bob).expectStatus().isForbidden();
     }
 
+    @Test void closureRequiresARecentLogin() {
+        long now = java.time.Instant.now().getEpochSecond();
+        oidc.keycloakCalls.clear();
+        var refused = new java.util.ArrayList<Object>(List.of(now - 400, now + 120, "now"));
+        refused.add(null);
+        for (Object authTime : refused)
+            close(oidc.sessionToken("carol", authTime), CONFIRM).expectStatus().isEqualTo(428)
+                .expectHeader().valueEquals("Cache-Control", "no-store").expectBody().jsonPath("$.title").isEqualTo("Connexion récente requise");
+        // Une saisie incorrecte reste une erreur de saisie, même avec une connexion ancienne.
+        close(oidc.sessionToken("carol", now - 400), "{\"confirmation\":\"fermer\"}").expectStatus().isBadRequest();
+        assertThat(status("carol")).isEqualTo("ACTIVE");
+        assertThat(oidc.keycloakCalls).isEmpty();
+        close(oidc.sessionToken("carol", now - 200), CONFIRM).expectStatus().isEqualTo(202);
+        assertThat(status("carol")).isEqualTo("CLOSING");
+    }
+
     WebTestClient.ResponseSpec close(String token, String body) {
         return client.post().uri("/v1/users/me/closure").headers(h -> h.setBearerAuth(token))
             .contentType(MediaType.APPLICATION_JSON).bodyValue(body).exchange();

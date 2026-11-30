@@ -4,7 +4,7 @@ COPY pom.xml .
 COPY services services
 RUN mvn -B -ntp -pl services/media-worker -am package -DskipTests
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:21.0.13.1_2-jre-alpine
 RUN apk add --no-cache ffmpeg && addgroup -S youscout && adduser -S youscout -G youscout
 WORKDIR /app
 COPY --from=build --chown=youscout:youscout /src/services/media-worker/target/app.jar app.jar
