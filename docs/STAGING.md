@@ -29,6 +29,8 @@ kind load docker-image youscout/skill:staging-2 --name youscout-staging
 STAGING_TAG=staging-2 python scripts/smoke-staging.py
 ```
 
+Avec `STAGING_MIGRATION_TAG` et `STAGING_BROKEN_TAG` (deux images de Skill construites avec une migration supplémentaire, l'une compatible, l'autre en échec), le script vérifie aussi les retours arrière avec changement de schéma.
+
 Le script ne vise que le contexte `kind-youscout-staging` ; il supprime des pods, jamais de volumes.
 
 Résultat du 30 novembre 2026 (kind 0.33.0, Kubernetes 1.37.0, Helm 4.3.2) : réussi.
@@ -42,6 +44,9 @@ Résultat du 30 novembre 2026 (kind 0.33.0, Kubernetes 1.37.0, Helm 4.3.2) : ré
 | Redémarrage progressif de Gateway, Skill et Rating | 0 échec sur 1224 lectures |
 | Mise à jour de la Gateway vers une image absente | Retour arrière automatique, 0 échec sur 886 lectures |
 | Mise à jour de Skill puis `helm rollback` | Réussi ; les deux étiquettes désignaient la même image |
+| Mise à jour de Skill avec une migration en échec | Schéma inchangé, retour arrière automatique, 0 échec sur 1715 lectures |
+| Mise à jour de Skill avec une colonne ajoutée, puis `helm rollback` | L'ancienne version fonctionne sur le nouveau schéma, 0 échec sur 654 lectures |
+| Redémarrage complet du nœud | Tout revient prêt. Corrigé ce jour : MongoDB, démarré avant le DNS, quittait son replica set |
 
 ## Choix et limites
 
@@ -49,4 +54,5 @@ Résultat du 30 novembre 2026 (kind 0.33.0, Kubernetes 1.37.0, Helm 4.3.2) : ré
 - **Migrations Flyway** au démarrage, vers l'avant seulement : `helm rollback` ne défait pas un schéma. Une migration doit rester compatible avec la version précédente.
 - **Bases, Kafka et Redis à une instance** sur des volumes locaux ; pas de sauvegarde dans le cluster.
 - **Sans AWS** : les uploads répondent 503, le worker FFmpeg reçoit mais ne traite pas. **Sans TLS** : Keycloak en mode développement.
-- Ni HPA, ni métriques, ni registre d'images, ni déploiement par la CI.
+- **Registre** : la CI publie une image par service sur GHCR (`ghcr.io/<propriétaire>/youscout/<service>:<commit>`) après chaque vérification réussie sur `main`. Le staging kind n'en dépend pas.
+- Ni HPA, ni métriques, ni déploiement par la CI.
