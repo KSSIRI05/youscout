@@ -41,7 +41,7 @@ Feed répond 503 plutôt que de servir un fil sans blocages. Un administrateur r
 POST /v1/users/admin/relationship-snapshot
 ```
 
-User réécrit suivis, blocages, comptes inactifs et marqueur de fin dans son outbox. L'appel peut être répété ; les suivis gardent leur date et ne sont pas annoncés de nouveau. Vider Redis avant l'appel si son contenu est douteux : la republication ajoute l'état, elle ne retire pas d'anciennes entrées.
+User réécrit suivis, blocages, comptes inactifs et marqueur de fin dans son outbox. L'appel peut être répété ; les suivis gardent leur date et ne sont pas annoncés de nouveau. Après un arrêt brutal de Docker, Redis peut refuser de démarrer (fichier AOF endommagé, constaté le 30 novembre 2026) : supprimer le seul conteneur et le seul volume `feed-redis-data`, redémarrer, puis republier. Vider Redis avant l'appel si son contenu est douteux : la republication ajoute l'état, elle ne retire pas d'anciennes entrées.
 
 ## Vérifier
 

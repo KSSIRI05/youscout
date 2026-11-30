@@ -44,10 +44,10 @@ Le dashboard obligatoire n'est pas conditionné par les extensions OpenSearch ou
 
 ## Déploiement et validation produit
 
-- [ ] Compose de développement reproductible puis staging Kubernetes.
-- [ ] Images versionnées, migrations, secrets externes, readiness et rollback vérifiés.
+- [x] Compose de développement reproductible puis staging Kubernetes. Chart Helm installé et vérifié sur kind le 30 novembre 2026 ([staging](STAGING.md)). Staging cloud non réalisé.
+- [ ] Images versionnées, migrations, secrets externes, readiness et rollback vérifiés. Vérifiés sur kind : étiquettes par version, Secret hors chart, readiness, retour arrière automatique et manuel ([staging](STAGING.md)). Restent : registre d'images et publication par la CI, retour arrière avec changement de schéma.
 - [x] Tests d'autorisation, doublons, événements tardifs, Kafka/Redis indisponibles et restauration. `scripts/smoke-resilience.py --restore` réussi le 29 novembre 2026 sur un projet Compose jetable ([procédures](SAUVEGARDE.md)). Hors CI ; objets S3 non couverts.
-- [ ] Mesurer les scénarios de qualité avec une charge déclarée.
+- [ ] Mesurer les scénarios de qualité avec une charge déclarée. API et livraison Chat mesurées en local le 30 novembre 2026, sous les cibles ([charge](validation/charge-2026-11-30.md)). Restent : upload et vidéo, saturation, disponibilité.
 - [x] README avec commandes réellement vérifiées sur un checkout propre. Clone neuf le 29 novembre 2026 : backend, vérifications Flutter 3.47.7 et console. Le cache d'images Docker était rempli ; la CI construit sans ce cache.
 - [ ] Présentation : choix, alternatives, diagramme, ADRs, démonstration et limites constatées.
 - [ ] Fournir aux parties prenantes les accès de staging appropriés et recueillir leurs retours.
