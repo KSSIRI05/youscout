@@ -67,7 +67,7 @@ jobs:
     needs: verify
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
     permissions:
       contents: read
       packages: write
@@ -80,13 +80,54 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
+          services="gateway user skill video feed social rating chat notification analytics media-worker"
+          repository="$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')/youscout"
+          labels=(--label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA")
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+
+          # Code HTTP reçu par un lecteur anonyme ; 200 signifie que le paquet est public, ce qui est irréversible.
+          anonymous() {
+            local token
+            token="$(curl -s "https://ghcr.io/token?scope=repository:$repository/$1:pull" | jq -r '.token // empty')"
+            curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token"               -H 'Accept: application/vnd.oci.image.index.v1+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json'               "https://ghcr.io/v2/$repository/$1/manifests/$GITHUB_SHA"
+          }
+          require_private() {
+            local code
+            code="$(anonymous "$1")"
+            case "$code" in
+              401|403|404) echo "$1: anonymous read refused ($code)" ;;
+              *) echo "::error::$1 answered $code to an anonymous reader; publishing stopped"; exit 1 ;;
+            esac
+          }
+
           printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
-          registry="ghcr.io/$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')/youscout"
-          for service in gateway user skill video feed social rating chat notification analytics media-worker; do
+          # La visibilité d'un premier paquet ne peut pas être fixée d'avance : une image témoin, sans code, la révèle.
+          mkdir "$RUNNER_TEMP/canary"
+          echo 'YouScout visibility check' > "$RUNNER_TEMP/canary/canary.txt"
+          { echo 'FROM scratch'; echo 'COPY canary.txt /'; } > "$RUNNER_TEMP/canary/Dockerfile"
+          canary="ghcr.io/$repository/visibility-check:$GITHUB_SHA"
+          docker build -q "${labels[@]}" -t "$canary" "$RUNNER_TEMP/canary"
+          docker push -q "$canary"
+          docker manifest inspect "$canary" >/dev/null
+          sleep 20
+          require_private visibility-check
+
+          for service in $services; do
             file=infra/docker/service.Dockerfile
             if [ "$service" = media-worker ]; then file=infra/docker/media-worker.Dockerfile; fi
-            image="$registry/$service:$GITHUB_SHA"
-            docker build -q -f "$file" --build-arg MODULE="$service" --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" --label org.opencontainers.image.revision="$GITHUB_SHA" -t "$image" .
+            image="ghcr.io/$repository/$service:$GITHUB_SHA"
+            docker build -q -f "$file" --build-arg MODULE="$service" "${labels[@]}" -t "$image" .
             docker push -q "$image"
           done
-          docker logout ghcr.io
+
+          count=0
+          echo '| Image | Digest |' >> "$GITHUB_STEP_SUMMARY"
+          echo '| --- | --- |' >> "$GITHUB_STEP_SUMMARY"
+          for service in $services; do
+            digest="$(docker buildx imagetools inspect "ghcr.io/$repository/$service:$GITHUB_SHA" --format '{{.Manifest.Digest}}')"
+            require_private "$service"
+            echo "| $service | $digest |" >> "$GITHUB_STEP_SUMMARY"
+            count=$((count + 1))
+          done
+          test "$count" -eq 11
+          echo "::notice title=Images published::$count images published and private at $GITHUB_SHA"
