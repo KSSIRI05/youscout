@@ -29,13 +29,21 @@ spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext: {fsGroup: 999, seccompProfile: {type: RuntimeDefault}}
+      # Au redémarrage du nœud, mongod démarre avant le DNS : sans ce nom local, il ne se reconnaît pas et quitte son replica set.
+      hostAliases: [{ip: 127.0.0.1, hostnames: [{{ $name }}]}]
       containers:
         - name: mongo
           image: {{ $.Values.mongoImage }}
           command: [mongod, --replSet, rs0, --bind_ip_all, --wiredTigerCacheSizeGB, "0.25"]
           ports: [{containerPort: 27017}]
           readinessProbe: {tcpSocket: {port: 27017}, periodSeconds: 5}
-          livenessProbe: {tcpSocket: {port: 27017}, initialDelaySeconds: 30, periodSeconds: 15, failureThreshold: 6}
+          # Code 93 : configuration présente mais ce membre en est absent ; seul un redémarrage en sort. Non initialisé (94) reste vivant.
+          livenessProbe:
+            exec: {command: [mongosh, --quiet, --eval, "try { rs.status() } catch (e) { if (e.code === 93) quit(1) }"]}
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 15
+            failureThreshold: 4
           resources: {requests: {cpu: 50m, memory: 192Mi}, limits: {memory: 640Mi}}
           volumeMounts: [{name: data, mountPath: /data/db}]
   volumeClaimTemplates:

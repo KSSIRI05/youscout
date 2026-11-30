@@ -15,7 +15,7 @@ Les endpoints administratifs exigent un rôle admin et journalisent l'action. La
 1. Moderation enregistre la décision et une commande de désactivation dans son outbox.
 2. Le propriétaire applique le statut local dans une transaction, puis confirme par événement. L'interface affiche `PENDING` jusqu'à confirmation et échec éventuel, sans prétendre à une désactivation globale instantanée.
 3. Feed/recherche/analytics traitent la confirmation. Les lecteurs et services d'interaction vérifient la visibilité nécessaire, avec repli sûr si l'état d'autorisation n'est pas disponible.
-4. Video refuse de nouvelles signatures média ; invalide le CDN et retire les rendus selon la politique retenue. Une URL déjà signée reste potentiellement valable jusqu'à expiration : fixer et tester cette durée. Si une révocation immédiate est exigée, ajouter un contrôle d'accès en bordure ou un mécanisme équivalent, pas seulement une invalidation de cache.
+4. Video refuse toute nouvelle signature, y compris au propriétaire. Une URL déjà signée reste lisible jusqu'à son expiration : 120 s par défaut (`VIDEO_PLAYBACK_URL_SECONDS`, 30 à 300), vérifié avec S3 réel par `smoke-social-video.py`. Aucun CDN n'est déployé ; s'il est ajouté, prévoir l'invalidation. Une révocation immédiate demanderait un contrôle d'accès en bordure.
 
 Au MVP technique sans Moderation, une vidéo peut encore être supprimée par son auteur et un skill désactivé par admin. Ce socle n'est pas un lancement public complet : U16/U17 et A04 restent à réaliser avant une diffusion publique prévue par ce projet.
 
