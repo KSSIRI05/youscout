@@ -15,6 +15,7 @@ Les ADR-001 à ADR-010 expriment l'architecture retenue par le porteur le 17 oct
 | [ADR-009](ADR-009-authentification-oidc-jwt.md) | Identité OIDC et autorisation JWT | Retenu |
 | [ADR-010](ADR-010-conteneurisation-kubernetes.md) | Docker et Kubernetes | Retenu |
 | [ADR-011](ADR-011-stack-de-reference.md) | Stack de référence | Recommandé |
+| [ADR-012](ADR-012-moderation-dans-les-services-proprietaires.md) | Modération dans les services propriétaires (modifie ADR-005) | Retenu |
 
 ## Décisions initiales remplacées
 

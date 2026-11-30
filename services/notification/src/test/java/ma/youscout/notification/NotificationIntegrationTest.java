@@ -106,6 +106,16 @@ class NotificationIntegrationTest {
         assertThat(actors("alice")).containsExactly("FOLLOWED bob");
     }
 
+    @Test void aRepublishedFollowIsNotAnnouncedAgain() throws Exception {
+        relation("FOLLOW", "bob", "alice");
+        awaitCount("SELECT count(*) FROM notifications WHERE recipient_subject = 'alice'", 1);
+        jdbc.update("DELETE FROM notifications");
+        relation("FOLLOW", "bob", "alice");
+        relation("FOLLOW", "carol", "alice");
+        awaitCount("SELECT count(*) FROM notifications WHERE recipient_subject = 'alice'", 1);
+        assertThat(actors("alice")).containsExactly("FOLLOWED carol");
+    }
+
     @Test void publicationsReachActiveUnblockedFollowersAndDisappearWithTheVideo() throws Exception {
         for (String fan : List.of("bob", "carol", "dave", "erin")) relation("FOLLOW", fan, "alice");
         relation("BLOCK", "carol", "alice");

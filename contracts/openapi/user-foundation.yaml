@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: YouScout User API
-  version: 0.5.0
+  version: 0.6.0
   description: Persistent personal profiles and user/admin role diagnostics using verified Keycloak access tokens.
 servers:
   - url: http://localhost:8080
@@ -299,6 +299,15 @@ paths:
         '200': {description: 'Accounts: subject, displayName, status, statusChangedAt, statusChangedBy, statusNote, createdAt'}
         '400': {description: Invalid filter or limit}
         '404': {description: Unknown cursor}
+  /v1/users/admin/relationship-snapshot:
+    post:
+      operationId: publishRelationshipSnapshot
+      summary: Republish every follow, block and inactive account, then the completion marker (recovery of a lost projection)
+      description: Admin role only. Safe to repeat; follows keep their original date and are not announced again.
+      security: [{bearerAuth: []}]
+      responses:
+        '202': {description: '{"events": n} written to the outbox'}
+        '403': {description: Role admin required}
   /v1/users/admin/accounts/names:
     get:
       operationId: accountNames

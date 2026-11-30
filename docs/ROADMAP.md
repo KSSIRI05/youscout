@@ -28,7 +28,7 @@ Ce MVP sert à valider le socle ; il ne couvre pas encore tout le périmètre pr
 ## Phase 2 : complétude fonctionnelle et modération
 
 - [x] Rating : U15, note de 1 à 5 par compétence, unique par évaluateur, modifiable et retirable ([service](../services/rating/README.md)). `RatingChanged` reste à émettre quand un consommateur existera.
-- [ ] Moderation : U16/U17, A03/A04, état d'application et retrait média/CDN. U16/U17/A03/A04 vérifiées sur la pile intégrée ([validation du 22 novembre 2026](validation/functional-2026-11-22.md)). Livré : signalement des vidéos et commentaires, file d'administration, retrait/rétablissement des vidéos (Video, Feed) et retrait des commentaires, décisions journalisées. Désactivation des comptes (Keycloak, profil, fil) et des hashtags livrée. Commentaires d'un compte désactivé masqués et signalements fermés par le retrait de la vidéo (Social consomme User et Video), vérifiés avec S3 réel le 29 novembre 2026. Reste : service Moderation dédié, à confirmer (ses fonctions sont assurées par Video, Social, User et Skill).
+- [ ] Moderation : U16/U17, A03/A04, état d'application et retrait média/CDN. U16/U17/A03/A04 vérifiées sur la pile intégrée ([validation du 22 novembre 2026](validation/functional-2026-11-22.md)). Livré : signalement des vidéos et commentaires, file d'administration, retrait/rétablissement des vidéos (Video, Feed) et retrait des commentaires, décisions journalisées. Désactivation des comptes (Keycloak, profil, fil) et des hashtags livrée. Commentaires d'un compte désactivé masqués et signalements fermés par le retrait de la vidéo (Social consomme User et Video), vérifiés avec S3 réel le 29 novembre 2026. Pas de service Moderation dédié ([ADR-012](adr/ADR-012-moderation-dans-les-services-proprietaires.md)). Reste : retrait média/CDN (une URL déjà signée reste valable jusqu'à son expiration).
 - [x] User/Chat : U18, blocage effectivement appliqué (fil, likes, commentaires, notes et messages, vérifié auprès de User à chaque écriture) ; U21, persistance, reconnexion et déduplication ([service Chat](../services/chat/README.md)). Restent : état « lu » et événement MessageDelivered ; MessageAccepted alimente Notification.
 - [x] U22 : fermeture de compte orchestrée avec confirmations et rétention définie ([sécurité](SECURITE_ET_MODERATION.md#fermeture-de-compte)). Vérifiée sur la pile intégrée (`scripts/smoke-closure.py`) le 19 novembre 2026. Restent : rétention des sauvegardes, réauthentification récente.
 - [ ] Notification : push optionnel, distinct de la livraison des messages. Livré : [service Notification](../services/notification/README.md) alimenté par User, Video, Social et Chat (outbox), boîte et badge dans Flutter, effacement à la fermeture ; boîte vérifiée sur la pile intégrée (`scripts/smoke-notifications.py`) le 19 novembre 2026. Reste : push FCM sur appareil (projet Firebase, jeton dans Flutter), non vérifié.
@@ -46,9 +46,9 @@ Le dashboard obligatoire n'est pas conditionné par les extensions OpenSearch ou
 
 - [ ] Compose de développement reproductible puis staging Kubernetes.
 - [ ] Images versionnées, migrations, secrets externes, readiness et rollback vérifiés.
-- [ ] Tests d'autorisation, doublons, événements tardifs, Kafka/Redis indisponibles et restauration.
+- [x] Tests d'autorisation, doublons, événements tardifs, Kafka/Redis indisponibles et restauration. `scripts/smoke-resilience.py --restore` réussi le 29 novembre 2026 sur un projet Compose jetable ([procédures](SAUVEGARDE.md)). Hors CI ; objets S3 non couverts.
 - [ ] Mesurer les scénarios de qualité avec une charge déclarée.
-- [ ] README avec commandes réellement vérifiées sur un checkout propre.
+- [x] README avec commandes réellement vérifiées sur un checkout propre. Clone neuf le 29 novembre 2026 : backend, vérifications Flutter 3.47.7 et console. Le cache d'images Docker était rempli ; la CI construit sans ce cache.
 - [ ] Présentation : choix, alternatives, diagramme, ADRs, démonstration et limites constatées.
 - [ ] Fournir aux parties prenantes les accès de staging appropriés et recueillir leurs retours.
 

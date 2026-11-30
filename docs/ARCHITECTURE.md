@@ -84,6 +84,8 @@ Les bases dessinées sont logiquement distinctes. Plusieurs peuvent partager un 
 
 ## Onze services logiques
 
+> **Modération** : le service dédié décrit ici est la cible initiale. [ADR-012](adr/ADR-012-moderation-dans-les-services-proprietaires.md) le remplace par la modération dans les services propriétaires.
+
 Auth, User, Video, Interaction, Rating, Feed, Chat, Skill/Hashtag, Moderation, Notification, Admin/Analytics. Auth est assuré par Keycloak plutôt que par un gestionnaire de mots de passe maison. Les workers ne sont pas comptés comme services métier. Voir [le catalogue](SERVICES.md) pour les données, API et événements de chacun.
 
 ## Publication vidéo

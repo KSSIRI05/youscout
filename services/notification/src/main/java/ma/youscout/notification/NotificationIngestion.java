@@ -96,8 +96,9 @@ class NotificationIngestion {
         String actor = subject(data.get("actorSubject")), target = subject(data.get("targetSubject"));
         switch (action) {
             case "FOLLOW" -> {
-                jdbc.update("INSERT INTO relation_follows VALUES (?, ?) ON CONFLICT DO NOTHING", actor, target);
-                notify(target, "FOLLOWED", actor, null, null, null, at);
+                // Un suivi déjà connu (état republié par User) n'est pas annoncé de nouveau.
+                if (jdbc.update("INSERT INTO relation_follows VALUES (?, ?) ON CONFLICT DO NOTHING", actor, target) == 1)
+                    notify(target, "FOLLOWED", actor, null, null, null, at);
             }
             case "UNFOLLOW" -> {
                 jdbc.update("DELETE FROM relation_follows WHERE follower_subject = ? AND followed_subject = ?", actor, target);
