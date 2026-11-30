@@ -182,6 +182,40 @@ def manual_rollback(tokens, tag):
     ok("a versioned upgrade and helm rollback both complete and the data stays readable.")
 
 
+def skill_sql(statement):
+    return kubectl("exec", "skill-db-0", "--", "psql", "-U", "youscout_skill", "-d", "youscout_skill", "-At", "-c", statement).stdout.strip()
+
+
+def skill_image():
+    return json.loads(kubectl("get", "deploy/skill", "-o", "json").stdout)["spec"]["template"]["spec"]["containers"][0]["image"].rsplit(":", 1)[1]
+
+
+def migrations(tokens, compatible, broken):
+    """Images de Skill dont la migration ajoute une colonne (compatible) ou échoue (broken)."""
+    names = lambda: sorted(s["name"] for s in (call("GET", "/v1/skills?limit=100", tokens["bob"])[1] or {"items": []})["items"])  # noqa: E731
+    tag, history, skills = skill_image(), skill_sql("SELECT max(installed_rank) FROM flyway_schema_history"), names()
+    with Traffic(tokens["bob"], "/v1/skills") as traffic:
+        result = helm("upgrade", RELEASE, CHART, "--reuse-values", "--rollback-on-failure", "--wait", "--timeout", "120s",
+                      "--set", "services.skill.tag=" + broken, check=False)
+        assert result.returncode != 0, "An upgrade with a failing migration succeeded"
+        ready("deploy/skill")
+    assert skill_image() == tag and skill_sql("SELECT max(installed_rank) FROM flyway_schema_history") == history
+    assert not traffic.failures and names() == skills, traffic.failures[:3]
+    ok(f"a failing migration leaves the schema unchanged and is rolled back without a failed read ({traffic.count} reads).")
+
+    tokens.update(tokens["again"]())
+    before = revision()
+    with Traffic(tokens["bob"], "/v1/skills") as traffic:
+        upgrade("services.skill.tag=" + compatible)
+        migrated = skill_sql("SELECT max(installed_rank) FROM flyway_schema_history")
+        assert skill_image() == compatible and int(migrated) == int(history) + 1
+        helm("rollback", RELEASE, str(before), "--wait", "--timeout", "300s")
+        ready("deploy/skill")
+    assert skill_image() == tag and skill_sql("SELECT max(installed_rank) FROM flyway_schema_history") == migrated
+    assert not traffic.failures and names() == skills, traffic.failures[:3]
+    ok(f"the previous version runs on the newer compatible schema after a rollback, without a failed read ({traffic.count} reads).")
+
+
 def main():
     assert kubectl("get", "namespace", NAMESPACE, "-o", "name").stdout.strip() == f"namespace/{NAMESPACE}"
     tag = os.environ["STAGING_TAG"]  # Autre tag déjà chargé dans kind, pour la mise à jour puis le retour arrière.
@@ -200,6 +234,8 @@ def main():
     rolled = rolling(login())
     failed_upgrade(login())
     manual_rollback(login(), tag)
+    if os.environ.get("STAGING_MIGRATION_TAG"):
+        migrations({**login(), "again": login}, os.environ["STAGING_MIGRATION_TAG"], os.environ["STAGING_BROKEN_TAG"])
     assert not rolled, "The rolling restart failed requests"
     assert not lost, "Losing one Gateway pod failed requests"
     print("STAGING COMPLETE", flush=True)

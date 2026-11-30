@@ -62,3 +62,31 @@ jobs:
           if [ -f infra/compose/.env ]; then
             docker compose -f infra/compose/compose.yml -f infra/compose/compose.kafka.yml -f infra/compose/compose.worker.yml --profile video --profile worker --profile feed down
           fi
+  # Après vérification, sur main seulement : une image par service, étiquetée par le commit et jamais réécrite.
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and publish images
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          registry="ghcr.io/$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')/youscout"
+          for service in gateway user skill video feed social rating chat notification analytics media-worker; do
+            file=infra/docker/service.Dockerfile
+            if [ "$service" = media-worker ]; then file=infra/docker/media-worker.Dockerfile; fi
+            image="$registry/$service:$GITHUB_SHA"
+            docker build -q -f "$file" --build-arg MODULE="$service" --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" --label org.opencontainers.image.revision="$GITHUB_SHA" -t "$image" .
+            docker push -q "$image"
+          done
+          docker logout ghcr.io

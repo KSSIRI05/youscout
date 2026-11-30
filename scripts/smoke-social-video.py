@@ -13,6 +13,9 @@ Published outbox rows and Kafka records stay, as for the other scripts.
 import importlib.util
 import json
 import secrets
+import time
+import urllib.error
+import urllib.request
 import uuid
 from keycloak_admin import KeycloakAdmin, ROOT
 
@@ -39,6 +42,15 @@ def open_reports(token, kind):
     status, page = http("GET", f"/v1/social/admin/reports?type={kind}&status=OPEN", token)
     assert status == 200, f"Moderation queue unavailable (HTTP {status})"
     return {item["targetId"]: item for item in page["items"]}
+
+
+def fetch(url):
+    """Code HTTP de S3 pour un lien signé, sans jamais afficher le lien."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"Range": "bytes=0-99"}), timeout=20) as response:
+            return response.status
+    except urllib.error.HTTPError as error:
+        return error.code
 
 
 def feed_entry(token, video_id):
@@ -194,6 +206,9 @@ def main():
         step("A04. Retrait du commentaire et de la vidéo, puis rétablissement")
         assert http("POST", f"/v1/social/admin/comments/{question['id']}/remove", moderator, {"note": "smoke"})[0] == 200
         assert question["id"] not in comments(viewer, video_id)
+        status, links = http("GET", f"/v1/videos/{video_id}/public-playback", viewer)
+        assert status == 200 and fetch(links["videoUrl"]) == 206, "Published video not playable before the takedown"
+        signed = time.monotonic()
         assert http("POST", f"/v1/videos/admin/{video_id}/takedown", moderator, {"note": "smoke"})[0] == 200
         wait(lambda: in_feed(viewer, video_id) == 0, "video removed from the feed after takedown", timeout=60)
         # Social ferme les signalements d'après VideoModerated, sans second appel ; la décision de la console reste journalisée.
@@ -201,6 +216,16 @@ def main():
         status, decision = http("POST", f"/v1/social/admin/reports/VIDEO/{video_id}/decision", moderator, {"decision": "ACTION_TAKEN", "note": "smoke"})
         assert status == 200 and decision["reportsClosed"] in (0, 1), decision
         assert video_id not in open_reports(moderator, "VIDEO")
+        # Retirée : plus aucun nouveau lien, même pour son propriétaire ; un lien déjà signé expire seul (120 s par défaut).
+        assert http("GET", f"/v1/videos/{video_id}/public-playback", viewer)[0] == 404
+        assert http("GET", f"/v1/videos/{video_id}/playback", owner)[0] == 409
+        still = fetch(links["videoUrl"])
+        wait(lambda: fetch(links["videoUrl"]) == 403, "signed link still valid after its lifetime", timeout=180)
+        elapsed = time.monotonic() - signed
+        assert elapsed <= 130, f"Signed link valid for {elapsed:.0f} s"
+        ok(f"after a takedown no new link is issued (owner included); a link signed before (HTTP {still}) stops working after {elapsed:.0f} s.")
+        moderator = tokens["moderator"] = accounts.login(names["moderator"], password)["access_token"]
+        viewer = tokens["viewer"] = accounts.login(names["viewer"], password)["access_token"]
         assert http("POST", f"/v1/videos/admin/{video_id}/restore", moderator, {"note": "smoke"})[0] == 200
         wait(lambda: in_feed(viewer, video_id) == 1, "video back in the feed after restore", timeout=60)
         ok("the admin removes the comment and takes the video down (feed and reports follow), then restores it.")

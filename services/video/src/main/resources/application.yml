@@ -44,6 +44,7 @@ youscout:
   uploads:
     max-size-bytes: ${VIDEO_MAX_UPLOAD_BYTES:104857600}
     url-lifetime-seconds: ${VIDEO_UPLOAD_URL_SECONDS:300}
+    playback-url-seconds: ${VIDEO_PLAYBACK_URL_SECONDS:120}
 management:
   endpoints:
     web:

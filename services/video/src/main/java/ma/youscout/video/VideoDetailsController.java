@@ -36,11 +36,13 @@ class VideoDetailsController {
     private final MongoTemplate mongo;
     private final S3Presigner presigner;
     private final S3StorageProperties storage;
+    private final UploadProperties limits;
 
-    VideoDetailsController(MongoTemplate mongo, S3Presigner presigner, S3StorageProperties storage) {
+    VideoDetailsController(MongoTemplate mongo, S3Presigner presigner, S3StorageProperties storage, UploadProperties limits) {
         this.mongo = mongo;
         this.presigner = presigner;
         this.storage = storage;
+        this.limits = limits;
     }
 
     @GetMapping
@@ -108,10 +110,11 @@ class VideoDetailsController {
                 || !videoKey.matches(prefix + "[0-9a-f-]{36}/video\\.mp4")
                 || !thumbnailKey.equals(videoKey.substring(0, videoKey.lastIndexOf('/') + 1) + "thumbnail.jpg"))
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Média temporairement indisponible.");
+        Duration lifetime = Duration.ofSeconds(limits.playbackUrlSeconds());
         try {
-            var video = presigner.presignGetObject(GetObjectPresignRequest.builder().signatureDuration(Duration.ofSeconds(120))
+            var video = presigner.presignGetObject(GetObjectPresignRequest.builder().signatureDuration(lifetime)
                     .getObjectRequest(GetObjectRequest.builder().bucket(storage.bucket()).key(videoKey).build()).build());
-            var thumbnail = presigner.presignGetObject(GetObjectPresignRequest.builder().signatureDuration(Duration.ofSeconds(120))
+            var thumbnail = presigner.presignGetObject(GetObjectPresignRequest.builder().signatureDuration(lifetime)
                     .getObjectRequest(GetObjectRequest.builder().bucket(storage.bucket()).key(thumbnailKey).build()).build());
             Instant expiresAt = video.expiration().isBefore(thumbnail.expiration()) ? video.expiration() : thumbnail.expiration();
             return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new Playback(
