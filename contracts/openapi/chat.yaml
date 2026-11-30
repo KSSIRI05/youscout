@@ -19,6 +19,7 @@ info:
       with a fresh token before expiry to keep the connection; the account must stay the same.
     - `{"type":"send","to":"<subject>","clientMessageId":"<1-64 of A-Z a-z 0-9 _ ->","body":"<1-2000 chars>"}`
     - `{"type":"delivered","peer":"<subject>","seq":<n>}`: the caller received the conversation up to `seq`.
+    - `{"type":"read","peer":"<subject>","seq":<n>}`: the caller opened the conversation up to `seq`.
     - `{"type":"ping"}`: keeps the connection open (idle timeout 120 s).
 
     Server → client:
@@ -26,6 +27,7 @@ info:
     - `accepted` (`clientMessageId`, `created`, `message`) answers a `send`; `created` is false for a resend.
     - `message` (`message`) to the recipient's connections and the sender's other connections.
     - `delivered` (`conversationId`, `peerSubject`, `seq`) when the peer acknowledged up to `seq`.
+    - `read` (`conversationId`, `peerSubject`, `seq`) when the peer opened the conversation up to `seq`.
     - `error` (`clientMessageId`, `status`, `error`) with the same status codes as the REST API.
     - `pong`.
 
@@ -125,6 +127,34 @@ paths:
                   changed: {type: boolean}
         '400': {description: '`seq` is not a positive integer, or beyond the last message'}
         '404': {description: No conversation with `peer`}
+  /v1/conversations/{peer}/read:
+    parameters:
+      - $ref: '#/components/parameters/peer'
+    post:
+      summary: The caller opened the conversation up to `seq` (only increases; also counts as delivered)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [seq]
+              properties:
+                seq: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Read position recorded; `changed` is false if it was already at or past `seq`
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversationId, readSeq, changed]
+                properties:
+                  conversationId: {type: string, format: uuid}
+                  readSeq: {type: integer}
+                  changed: {type: boolean}
+        '400': {description: '`seq` is not a positive integer, or beyond the last message'}
+        '404': {description: No conversation with `peer`}
   /internal/accounts/{subject}:
     delete:
       summary: 'U22, internal: erase the text of every message sent by a closed account'
@@ -156,22 +186,26 @@ components:
         redacted: {type: boolean, description: The sender closed their account; the text was erased}
     History:
       type: object
-      required: [conversationId, peerSubject, lastSeq, peerDeliveredSeq, messages]
+      required: [conversationId, peerSubject, lastSeq, peerDeliveredSeq, myReadSeq, peerReadSeq, messages]
       properties:
         conversationId: {type: string, format: uuid}
         peerSubject: {type: string}
         lastSeq: {type: integer, minimum: 0}
         peerDeliveredSeq: {type: integer, minimum: 0, description: The caller's messages up to this seq were delivered}
+        myReadSeq: {type: integer, minimum: 0}
+        peerReadSeq: {type: integer, minimum: 0, description: The caller's messages up to this seq were read}
         messages: {type: array, items: {$ref: '#/components/schemas/Message'}}
     Conversation:
       type: object
-      required: [conversationId, peerSubject, lastSeq, myDeliveredSeq, peerDeliveredSeq, lastMessage]
+      required: [conversationId, peerSubject, lastSeq, myDeliveredSeq, peerDeliveredSeq, myReadSeq, peerReadSeq, lastMessage]
       properties:
         conversationId: {type: string, format: uuid}
         peerSubject: {type: string}
         lastSeq: {type: integer, minimum: 1}
         myDeliveredSeq: {type: integer, minimum: 0}
         peerDeliveredSeq: {type: integer, minimum: 0}
+        myReadSeq: {type: integer, minimum: 0}
+        peerReadSeq: {type: integer, minimum: 0}
         lastMessage:
           type: object
           required: [senderSubject, body, seq, acceptedAt, redacted]

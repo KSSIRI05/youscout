@@ -8,7 +8,7 @@ import 'package:youscout_mobile/backend/config.dart';
 import 'package:youscout_mobile/backend/connected_session.dart';
 
 class FakeAuth extends AuthDriver {
-  int renewals = 0, logouts = 0;
+  int renewals = 0, logouts = 0, reauthentications = 0;
   bool expired = false, offline = false, logoutFails = false;
   SessionTokens tokens = SessionTokens(
     'access-first',
@@ -18,7 +18,14 @@ class FakeAuth extends AuthDriver {
   @override
   Future<SessionTokens?> resume() async => null;
   @override
-  Future<SessionTokens?> login({bool register = false}) async => tokens;
+  Future<SessionTokens?> login({
+    bool register = false,
+    bool reauthenticate = false,
+  }) async {
+    if (reauthenticate) reauthentications++;
+    return tokens;
+  }
+
   @override
   Future<SessionTokens> refresh(SessionTokens tokens) async {
     renewals++;
@@ -49,6 +56,7 @@ class ApiFixture {
   bool unauthorizedUntilRefresh = false;
   int skillCount = 1, followingCount = 0;
   final closures = <Object?>[];
+  bool staleLogin = false;
   int unread = 0;
   List<Map<String, Object?>> notifications = [];
   http.Response respond(http.Request request) {
@@ -96,6 +104,7 @@ class ApiFixture {
         'following': false,
       };
     } else if (path == '/v1/users/me/closure') {
+      if (staleLogin) return http.Response('{}', 428);
       closures.add(jsonDecode(request.body));
       return http.Response('{"status":"IN_PROGRESS","steps":[]}', 202);
     } else if (path.endsWith('/follow')) {
@@ -145,6 +154,29 @@ class ApiFixture {
 }
 
 void main() {
+  test('an old login must be confirmed before the account closes', () async {
+    final fixture = ApiFixture()..staleLogin = true, auth = FakeAuth();
+    final session = fixture.session(auth);
+    addTearDown(session.dispose);
+    await session.login();
+    await session.closeAccount('FERMER');
+    expect(session.closureNeedsLogin, isTrue);
+    expect(session.signedIn, isTrue);
+    expect(session.error, isNull);
+    expect(fixture.closures, isEmpty);
+
+    await session.reauthenticate();
+    expect(auth.reauthentications, 1);
+    expect(session.closureNeedsLogin, isFalse);
+    expect(session.notice, contains('5 minutes'));
+    fixture.staleLogin = false;
+    await session.closeAccount('FERMER');
+    expect(fixture.closures, [
+      {'confirmation': 'FERMER'},
+    ]);
+    expect(session.signedIn, isFalse);
+  });
+
   late FakeAuth auth;
   late ApiFixture fixture;
   late ConnectedSession session;

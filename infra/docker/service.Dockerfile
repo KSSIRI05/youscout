@@ -8,7 +8,7 @@ ARG MODULE
 RUN mvn -B -ntp -pl services/${MODULE} -am package -DskipTests
 RUN cp services/${MODULE}/target/app.jar /app.jar
 # Image finale : le JRE et le jar suffisent, sans outils de compilation ni sources.
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:21.0.13.1_2-jre-alpine
 RUN addgroup -S youscout && adduser -S youscout -G youscout
 WORKDIR /app
 COPY --from=build --chown=youscout:youscout /app.jar app.jar

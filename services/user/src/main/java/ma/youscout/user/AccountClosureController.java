@@ -1,5 +1,7 @@
 package ma.youscout.user;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -15,6 +17,10 @@ class AccountClosureController {
     /** Saisie exigée par l'application après l'explication des conséquences : un clic seul ne ferme rien. */
     static final String CONFIRMATION = "FERMER";
 
+    /** Une session ouverte ne suffit pas : le joueur a saisi son mot de passe depuis moins de 5 minutes. */
+    static final Duration RECENT_LOGIN = Duration.ofMinutes(5);
+    private static final Duration CLOCK_SKEW = Duration.ofSeconds(30);
+
     private final AccountClosures closures;
     private final AccountClosureWorker worker;
 
@@ -28,10 +34,19 @@ class AccountClosureController {
     ResponseEntity<AccountClosures.Closure> close(@AuthenticationPrincipal Jwt jwt, @RequestBody Map<String, Object> body) {
         if (body == null || body.size() != 1 || !CONFIRMATION.equals(body.get("confirmation")))
             throw new InvalidProfileException("Saisis FERMER pour confirmer la fermeture du compte.");
+        requireRecentLogin(jwt);
         String subject = jwt.getSubject();
         closures.request(subject);
         worker.revokeSessions(subject);
         return ResponseEntity.status(HttpStatus.ACCEPTED).cacheControl(CacheControl.noStore()).body(closures.find(subject));
+    }
+
+    // auth_time est la dernière saisie d'identifiants ; un renouvellement de jeton ne le change pas. Absent : refusé.
+    private static void requireRecentLogin(Jwt jwt) {
+        Instant now = Instant.now();
+        if (!(jwt.getClaim("auth_time") instanceof Number seconds)) throw new ReauthenticationRequiredException();
+        Instant loggedIn = Instant.ofEpochSecond(seconds.longValue());
+        if (loggedIn.isBefore(now.minus(RECENT_LOGIN)) || loggedIn.isAfter(now.plus(CLOCK_SKEW))) throw new ReauthenticationRequiredException();
     }
 
     @GetMapping

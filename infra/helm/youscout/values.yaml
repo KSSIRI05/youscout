@@ -5,8 +5,8 @@ image:
   pullPolicy: Never # images chargées dans kind
 secretName: youscout-secrets
 postgresImage: postgres:17.11-alpine
-mongoImage: mongo:7.0
-redisImage: redis:7.4-alpine
+mongoImage: mongo:7.0.45
+redisImage: redis:7.4.12-alpine
 kafkaImage: apache/kafka:4.1.2
 keycloakImage: quay.io/keycloak/keycloak:26.7.3
 # Adresses vues par le navigateur ; l'issuer des jetons en dépend.

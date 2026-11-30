@@ -6,6 +6,7 @@ Messagerie instantanée entre deux comptes (U21), conformément à [ADR-008](../
 - `GET /v1/conversations/{peer}/messages` : page de la conversation par `seq` croissant ; `afterSeq` reprend après une reconnexion, `beforeSeq` remonte l'historique.
 - `POST /v1/conversations/{peer}/messages` avec `{"clientMessageId", "body"}` : envoi de secours sans WebSocket (201, ou 200 pour un renvoi).
 - `POST /v1/conversations/{peer}/delivered` avec `{"seq"}` : accusé de réception jusqu'à `seq`.
+- `POST /v1/conversations/{peer}/read` avec `{"seq"}` (ou trame `read`) : conversation ouverte jusqu'à `seq` ; vaut aussi réception. Les conversations antérieures à cet état partent de ce qui avait été reçu.
 - `GET /v1/chat/ws` : connexion WebSocket ; trames et codes de fermeture dans le contrat.
 
 Le contrat complet est [chat.yaml](../../contracts/openapi/chat.yaml).
@@ -20,7 +21,7 @@ Le contrat complet est [chat.yaml](../../contracts/openapi/chat.yaml).
 - **Plusieurs instances** : chaque instance publie les livraisons sur le canal Redis `youscout.chat.v1` et les remet à ses propres connexions. Sans Redis, Chat reste prêt : les messages sont enregistrés et livrés aux connexions de la même instance, les autres clients les récupèrent par l'historique à leur reconnexion.
 - **Confidentialité** : les journaux ne contiennent jamais le contenu des messages.
 
-Le service possède sa base MongoDB `youscout_chat` et ne lit pas la base User. Les événements `MessageAccepted` et `MessageDelivered` ne sont pas encore émis : aucun consommateur (notifications push, analytics) n'existe pour l'instant. Les anciens messages REST de Social (`direct_messages`) ne sont pas migrés ; la table reste en place mais n'est plus utilisée.
+Le service possède sa base MongoDB `youscout_chat` et ne lit pas la base User. `MessageAccepted` et `MessageDelivered` partent dans la transaction qui les cause, sans texte ; Notification ignore le second, qui n'est pas une lecture. Les anciens messages REST de Social (`direct_messages`) ne sont pas migrés ; la table reste en place mais n'est plus utilisée.
 
 ## Tests
 

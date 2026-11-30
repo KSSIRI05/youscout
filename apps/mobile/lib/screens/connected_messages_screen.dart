@@ -38,7 +38,8 @@ class _Outgoing {
   String? failure;
 }
 
-class _ConnectedMessagesScreenState extends State<ConnectedMessagesScreen> {
+class _ConnectedMessagesScreenState extends State<ConnectedMessagesScreen>
+    with WidgetsBindingObserver {
   final recipient = TextEditingController();
   final message = TextEditingController();
   late final ChatConnection chat;
@@ -46,7 +47,8 @@ class _ConnectedMessagesScreenState extends State<ConnectedMessagesScreen> {
   List<DirectMessage> messages = [];
   final outgoing = <_Outgoing>[];
   List<Map<String, dynamic>> conversations = [];
-  int peerDeliveredSeq = 0;
+  int peerDeliveredSeq = 0, peerReadSeq = 0;
+  bool foreground = true;
   bool loading = false, started = false;
   String? activeRecipient;
 
@@ -56,6 +58,9 @@ class _ConnectedMessagesScreenState extends State<ConnectedMessagesScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    foreground = state == null || state == AppLifecycleState.resumed;
     chat = ChatConnection(
       socketUri: widget.session.chatSocketUri,
       token: widget.session.chatToken,
@@ -65,6 +70,7 @@ class _ConnectedMessagesScreenState extends State<ConnectedMessagesScreen> {
     subscriptions
       ..add(chat.messages.listen(_received))
       ..add(chat.delivered.listen(_peerReceived))
+      ..add(chat.read.listen(_peerRead))
       ..add(chat.reconnected.listen((_) => _catchUp()));
     final value = widget.initialRecipient;
     if (value != null) recipient.text = value;
@@ -75,6 +81,17 @@ class _ConnectedMessagesScreenState extends State<ConnectedMessagesScreen> {
   void didUpdateWidget(ConnectedMessagesScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     _startWhenVisible();
+    if (widget.active && !oldWidget.active) _acknowledge();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (resumed && !foreground) {
+      foreground = true;
+      _acknowledge();
+    }
+    foreground = resumed;
   }
 
   void _startWhenVisible() {
@@ -88,7 +105,10 @@ class _ConnectedMessagesScreenState extends State<ConnectedMessagesScreen> {
   }
 
   void _changed() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    // Un accusé tenté hors connexion est perdu : il est renvoyé dès que la liaison est active.
+    if (chat.link == ChatLink.live) _acknowledge();
   }
 
   void _notice(String text) {
@@ -115,7 +135,7 @@ class _ConnectedMessagesScreenState extends State<ConnectedMessagesScreen> {
       activeRecipient = target;
       messages = [];
       outgoing.clear();
-      peerDeliveredSeq = 0;
+      peerDeliveredSeq = peerReadSeq = 0;
     });
     try {
       final page = await widget.session.chatHistory(target);
@@ -165,6 +185,8 @@ class _ConnectedMessagesScreenState extends State<ConnectedMessagesScreen> {
       _add(list);
       final delivered = (page['peerDeliveredSeq'] as num?)?.toInt() ?? 0;
       if (delivered > peerDeliveredSeq) peerDeliveredSeq = delivered;
+      final read = (page['peerReadSeq'] as num?)?.toInt() ?? 0;
+      if (read > peerReadSeq) peerReadSeq = read;
     });
     _acknowledge();
   }
@@ -183,13 +205,19 @@ class _ConnectedMessagesScreenState extends State<ConnectedMessagesScreen> {
     final target = activeRecipient;
     if (target == null || messages.isEmpty) return;
     if (messages.any((m) => m.senderSubject == target)) {
-      chat.markDelivered(target, messages.last.seq);
+      // Lu seulement si la conversation est réellement à l'écran ; sinon, seulement reçu.
+      widget.active && foreground
+          ? chat.markRead(target, messages.last.seq)
+          : chat.markDelivered(target, messages.last.seq);
     }
   }
 
   void _received(DirectMessage m) {
     final target = activeRecipient;
     if (!mounted) return;
+    if (m.senderSubject != me && m.senderSubject != target) {
+      chat.markDelivered(m.senderSubject, m.seq);
+    }
     if (target == null) {
       _loadConversations();
       return;
@@ -204,6 +232,12 @@ class _ConnectedMessagesScreenState extends State<ConnectedMessagesScreen> {
         event.peer == activeRecipient &&
         event.seq > peerDeliveredSeq) {
       setState(() => peerDeliveredSeq = event.seq);
+    }
+  }
+
+  void _peerRead(({String peer, int seq}) event) {
+    if (mounted && event.peer == activeRecipient && event.seq > peerReadSeq) {
+      setState(() => peerReadSeq = event.seq);
     }
   }
 
@@ -243,6 +277,7 @@ class _ConnectedMessagesScreenState extends State<ConnectedMessagesScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     for (final subscription in subscriptions) {
       subscription.cancel();
     }
@@ -253,6 +288,10 @@ class _ConnectedMessagesScreenState extends State<ConnectedMessagesScreen> {
     message.dispose();
     super.dispose();
   }
+
+  bool _unread(Map<String, dynamic> c) =>
+      (c['lastMessage'] as Map)['senderSubject'] == c['peerSubject'] &&
+      ((c['lastSeq'] as num?) ?? 0) > ((c['myReadSeq'] as num?) ?? 0);
 
   Widget _bubble({
     required bool mine,
@@ -384,7 +423,22 @@ class _ConnectedMessagesScreenState extends State<ConnectedMessagesScreen> {
                           children: [
                             for (final c in conversations)
                               ListTile(
-                                title: Text(c['peerSubject'] as String),
+                                title: Text(
+                                  c['peerSubject'] as String,
+                                  style: _unread(c)
+                                      ? const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                        )
+                                      : null,
+                                ),
+                                trailing: _unread(c)
+                                    ? Icon(
+                                        Icons.circle,
+                                        size: 12,
+                                        color: p.pelouse,
+                                        semanticLabel: 'Non lu',
+                                      )
+                                    : null,
                                 subtitle: Text(
                                   (c['lastMessage'] as Map)['redacted'] == true
                                       ? deletedText
@@ -419,6 +473,8 @@ class _ConnectedMessagesScreenState extends State<ConnectedMessagesScreen> {
                           body: m.redacted ? deletedText : m.body,
                           status: m.senderSubject != me
                               ? null
+                              : m.seq <= peerReadSeq
+                              ? 'Lu'
                               : m.seq <= peerDeliveredSeq
                               ? 'Reçu'
                               : 'Envoyé',

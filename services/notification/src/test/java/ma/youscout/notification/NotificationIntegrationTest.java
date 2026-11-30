@@ -106,6 +106,17 @@ class NotificationIntegrationTest {
         assertThat(actors("alice")).containsExactly("FOLLOWED bob");
     }
 
+    @Test void deliveryReceiptsAreAcceptedWithoutEffect() throws Exception {
+        String receipt = envelope("MessageDelivered", "chat-service", Map.of("conversationId", java.util.UUID.randomUUID().toString(),
+            "seq", 1, "recipientSubject", "alice", "senderSubject", "bob", "deliveredAt", Instant.now().toString()));
+        String id = com.jayway.jsonpath.JsonPath.read(receipt, "$.eventId");
+        long rejected = jdbc.queryForObject("SELECT count(*) FROM notification_rejected_messages", Long.class);
+        send("chat.messages.v1", "c", receipt);
+        awaitCount("SELECT count(*) FROM notification_inbox WHERE event_id = '" + id + "'", 1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_rejected_messages", Long.class)).isEqualTo(rejected);
+        assertThat(actors("alice")).isEmpty();
+    }
+
     @Test void aRepublishedFollowIsNotAnnouncedAgain() throws Exception {
         relation("FOLLOW", "bob", "alice");
         awaitCount("SELECT count(*) FROM notifications WHERE recipient_subject = 'alice'", 1);

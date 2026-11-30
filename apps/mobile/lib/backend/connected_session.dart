@@ -68,6 +68,21 @@ class ConnectedSession extends ChangeNotifier {
     }
   });
 
+  /// Connexion récente exigée par User pour fermer le compte. Sur le web, la page part vers Keycloak
+  /// et l'application redémarre au retour ; ailleurs, la nouvelle session remplace l'ancienne.
+  Future<void> reauthenticate() => _run(() async {
+    final before = profile?.subject;
+    final tokens = await auth.login(reauthenticate: true);
+    if (tokens == null) return;
+    _clear();
+    _tokens = tokens;
+    await _load();
+    closureNeedsLogin = false;
+    notice = profile?.subject == before
+        ? 'Identité confirmée. Tu as 5 minutes pour fermer ton compte.'
+        : 'Tu es connecté avec un autre compte.';
+  });
+
   Future<SessionTokens> _refresh() async {
     final current = _tokens;
     if (current == null) {
@@ -424,17 +439,29 @@ class ConnectedSession extends ChangeNotifier {
     hashtagQuery = '';
     moreSkills = false;
     moreHashtags = false;
+    closureNeedsLogin = false;
     _notify();
   }
+
+  /// La dernière demande de fermeture a été refusée faute de connexion récente.
+  bool closureNeedsLogin = false;
 
   /// U22 : User vérifie la saisie FERMER et révoque aussitôt les sessions Keycloak ;
   /// les jetons locaux sont oubliés sans appel de déconnexion, devenu inutile.
   Future<void> closeAccount(String confirmation) => _run(() async {
-    await _request(
-      'POST',
-      '/v1/users/me/closure',
-      body: {'confirmation': confirmation},
-    );
+    closureNeedsLogin = false;
+    try {
+      await _request(
+        'POST',
+        '/v1/users/me/closure',
+        body: {'confirmation': confirmation},
+      );
+    } on ApiFailure catch (failure) {
+      if (failure.status != 428) rethrow;
+      // Connexion trop ancienne : rien n'a été fermé.
+      closureNeedsLogin = true;
+      return;
+    }
     _clear();
     notice =
         'Ton compte est en cours de fermeture. Tes vidéos, likes, commentaires, '

@@ -16,7 +16,10 @@ class WebAuthDriver implements AuthDriver {
   String get _redirect => '${web.window.location.origin}/auth/callback';
 
   @override
-  Future<SessionTokens?> login({bool register = false}) async {
+  Future<SessionTokens?> login({
+    bool register = false,
+    bool reauthenticate = false,
+  }) async {
     config.validate();
     final attempt = PkceAttempt.create();
     web.window.sessionStorage.setItem(
@@ -34,6 +37,7 @@ class WebAuthDriver implements AuthDriver {
             'state': attempt.state,
             'code_challenge': attempt.challenge,
             'code_challenge_method': 'S256',
+            if (reauthenticate) 'prompt': 'login',
           },
         );
     // Aucun jeton ni mot de passe n'est placé dans le stockage du navigateur.

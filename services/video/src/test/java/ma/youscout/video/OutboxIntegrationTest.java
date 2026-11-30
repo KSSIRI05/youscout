@@ -32,7 +32,7 @@ import static org.assertj.core.api.Assertions.*;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Testcontainers
 class OutboxIntegrationTest {
-    @Container static final MongoDBContainer mongoDb = new MongoDBContainer("mongo:7").withReplicaSet();
+    @Container static final MongoDBContainer mongoDb = new MongoDBContainer("mongo:7.0.45").withReplicaSet();
     @Container static final KafkaContainer kafka = new KafkaContainer("apache/kafka:4.1.2");
     @Autowired MongoTemplate mongo;
     @Autowired OutboxRepository outbox;

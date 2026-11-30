@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: YouScout User API
-  version: 0.6.0
+  version: 0.7.0
   description: Persistent personal profiles and user/admin role diagnostics using verified Keycloak access tokens.
 servers:
   - url: http://localhost:8080
@@ -208,6 +208,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {description: Account deactivated by an administrator}
         '404': {description: No profile for this account}
+        '428': {description: 'The token''s `auth_time` is missing or older than 5 minutes; log in again (prompt=login)'}
     get:
       operationId: getMyAccountClosure
       summary: Progress of the caller's closure, while their token is still valid

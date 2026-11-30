@@ -87,6 +87,8 @@ class NotificationIngestion {
             }
             case "social-service/CommentAdded" -> commented(data, at);
             case "chat-service/MessageAccepted" -> message(data, at);
+            // L'accusé de réception n'est pas une lecture : la notification reste non lue.
+            case "chat-service/MessageDelivered" -> { }
             default -> throw new InvalidEvent("UNKNOWN_TYPE");
         }
     }

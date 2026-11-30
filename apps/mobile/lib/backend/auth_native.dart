@@ -15,7 +15,10 @@ class NativeAuthDriver implements AuthDriver {
   Future<SessionTokens?> resume() async => null;
 
   @override
-  Future<SessionTokens?> login({bool register = false}) async {
+  Future<SessionTokens?> login({
+    bool register = false,
+    bool reauthenticate = false,
+  }) async {
     config.validate();
     if (![
       TargetPlatform.android,
@@ -31,6 +34,7 @@ class NativeAuthDriver implements AuthDriver {
         BackendConfig.nativeRedirect,
         issuer: config.issuer,
         scopes: ['openid', 'profile', 'email'],
+        promptValues: reauthenticate ? ['login'] : null,
         allowInsecureConnections: _insecure,
         serviceConfiguration: register
             ? AuthorizationServiceConfiguration(

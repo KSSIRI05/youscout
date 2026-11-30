@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://youscout.example/contracts/events/message-delivered.v1.schema.json",
+  "title": "MessageDelivered v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "eventType",
+    "eventVersion",
+    "occurredAt",
+    "producer",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "MessageDelivered"
+    },
+    "eventVersion": {
+      "const": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "producer": {
+      "const": "chat-service"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "conversationId",
+        "seq",
+        "recipientSubject",
+        "senderSubject",
+        "deliveredAt"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "recipientSubject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "senderSubject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "deliveredAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  },
+  "description": "Topic chat.messages.v1, key conversationId. Written in the MongoDB transaction that advances the recipient's delivery position: every message of the conversation up to seq reached recipientSubject. Retries may reorder events: keep the highest seq. Carries no text. Notification ignores it and must be updated before Chat emits it."
+}

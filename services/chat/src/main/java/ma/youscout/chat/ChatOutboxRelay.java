@@ -28,7 +28,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Publie MessageAccepted au moins une fois. Un événement est réservé 60 s avant l'appel Kafka : une autre
+ * Publie MessageAccepted et MessageDelivered au moins une fois. Un événement est réservé 60 s avant l'appel Kafka : une autre
  * instance ne le reprend qu'après expiration ; un échec après l'accusé Kafka republie le même eventId.
  */
 @Component

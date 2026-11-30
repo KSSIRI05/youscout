@@ -24,6 +24,14 @@ class ProfileExceptionHandler extends ResponseEntityExceptionHandler {
         return problem;
     }
 
+    /** 428 distingue « reconnecte-toi » d'un refus définitif (403) ou d'un jeton invalide (401, qui déclenche un renouvellement). */
+    @ExceptionHandler(ReauthenticationRequiredException.class)
+    ResponseEntity<ProblemDetail> reauthentication(ReauthenticationRequiredException error) {
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.PRECONDITION_REQUIRED, "Reconnecte-toi pour confirmer cette action.");
+        problem.setTitle("Connexion récente requise");
+        return ResponseEntity.status(HttpStatus.PRECONDITION_REQUIRED).cacheControl(CacheControl.noStore()).body(problem);
+    }
+
     // Sans ce gestionnaire, l'erreur passe par /error, refusé par la sécurité : une panne de base deviendrait un 403.
     @ExceptionHandler({DataAccessException.class, TransactionException.class})
     ResponseEntity<ProblemDetail> databaseUnavailable(RuntimeException error) {

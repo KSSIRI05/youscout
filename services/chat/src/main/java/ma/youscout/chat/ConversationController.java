@@ -57,6 +57,22 @@ class ConversationController {
         return noStore(HttpStatus.OK, delivered);
     }
 
+    @PostMapping("/{peer}/read")
+    ResponseEntity<Map<String, Object>> read(@AuthenticationPrincipal Jwt jwt, @PathVariable String peer, @RequestBody Map<String, Object> body) {
+        String me = subject(jwt);
+        var read = store.markRead(me, peer, body.get("seq"));
+        announce(relay, read, me, peer);
+        return noStore(HttpStatus.OK, Map.of("conversationId", read.conversationId(), "readSeq", read.readSeq(), "changed", read.changed()));
+    }
+
+    /** L'interlocuteur voit « Lu » ; une lecture vaut aussi réception. */
+    static void announce(ChatRelay relay, ChatStore.Read read, String me, String peer) {
+        if (read.deliveredChanged()) relay.publish(Set.of(peer), null,
+            Map.of("type", "delivered", "conversationId", read.conversationId(), "peerSubject", me, "seq", read.readSeq()));
+        if (read.changed()) relay.publish(Set.of(peer), null,
+            Map.of("type", "read", "conversationId", read.conversationId(), "peerSubject", me, "seq", read.readSeq()));
+    }
+
     private static String subject(Jwt jwt) { String s = jwt.getSubject(); ChatStore.validateSubject(s); return s; }
     private static <T> ResponseEntity<T> noStore(HttpStatus status, T body) { return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(body); }
 }

@@ -128,7 +128,7 @@ services:
       retries: 20
   video-mongo:
     profiles: [video]
-    image: ${VIDEO_MONGODB_IMAGE:-mongo:7.0}
+    image: ${VIDEO_MONGODB_IMAGE:-mongo:7.0.45}
     command: [mongod, --replSet, rs0, --bind_ip_all]
     volumes: [video-mongo-data:/data/db]
     healthcheck:
@@ -138,7 +138,7 @@ services:
       retries: 20
   video-mongo-init:
     profiles: [video]
-    image: ${VIDEO_MONGODB_IMAGE:-mongo:7.0}
+    image: ${VIDEO_MONGODB_IMAGE:-mongo:7.0.45}
     depends_on:
       video-mongo: {condition: service_healthy}
     entrypoint: [mongosh, 'mongodb://video-mongo:27017/admin', --quiet, --eval]
@@ -160,7 +160,7 @@ services:
       retries: 20
   feed-redis:
     profiles: [feed]
-    image: redis:7.4-alpine
+    image: redis:7.4.12-alpine
     command: [redis-server, --appendonly, 'yes', --maxmemory-policy, noeviction]
     volumes: [feed-redis-data:/data]
     healthcheck:
@@ -194,7 +194,7 @@ services:
       retries: 20
   # Historique de Chat : replica set mono-nœud pour les transactions séquence + message.
   chat-mongo:
-    image: mongo:7.0
+    image: mongo:7.0.45
     command: [mongod, --replSet, rs0, --bind_ip_all]
     volumes: [chat-mongo-data:/data/db]
     healthcheck:
@@ -203,7 +203,7 @@ services:
       timeout: 3s
       retries: 20
   chat-mongo-init:
-    image: mongo:7.0
+    image: mongo:7.0.45
     depends_on:
       chat-mongo: {condition: service_healthy}
     entrypoint: [mongosh, 'mongodb://chat-mongo:27017/admin', --quiet, --eval]
@@ -211,7 +211,7 @@ services:
     restart: 'no'
   # Relais Pub/Sub entre instances Chat ; aucune donnée durable, d'où l'absence de volume.
   chat-redis:
-    image: redis:7.4-alpine
+    image: redis:7.4.12-alpine
     command: [redis-server, --save, '', --appendonly, 'no']
     healthcheck:
       test: [CMD, redis-cli, ping]
