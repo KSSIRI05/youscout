@@ -31,6 +31,9 @@ def load(name, file):
 
 
 accounts, backup, chat = load("smoke_accounts", "smoke-accounts.py"), load("backup", "backup.py"), load("chat_smoke", "chat_smoke.py")
+# Sous Windows, localhost essaie IPv6 pendant 2 s avant IPv4 : ce délai du client fausserait les mesures.
+HOST = "127.0.0.1"
+accounts.API, chat.HOST = f"http://{HOST}:8080", HOST
 
 
 def percentile(values, share):
@@ -61,7 +64,7 @@ def api_load(people, users, seconds):
     def user(number):
         rng, mine = random.Random(number), []
         token, _ = people[number % len(people)]
-        connection = http.client.HTTPConnection("localhost", 8080, timeout=15)
+        connection = http.client.HTTPConnection(HOST, 8080, timeout=15)
         while time.monotonic() < end:
             peer = rng.choice([s for t, s in people if t != token])
             name, method, path, body = rng.choices([
@@ -107,8 +110,11 @@ def chat_delivery(sender, receiver, count):
             started = time.perf_counter()
             status, _body = accounts.call("POST", f"/v1/conversations/{other_subject}/messages", token, {"clientMessageId": marker, "body": marker})
             assert status == 201, status
-            while marker not in json.dumps(socket.receive()[1]):
-                pass
+            while True:
+                kind, frame = socket.receive()
+                assert kind == "text", f"Chat closed the WebSocket ({frame})"
+                if marker in json.dumps(frame):
+                    break
             delays.append((time.perf_counter() - started) * 1000)
         return delays
     finally:
@@ -146,6 +152,7 @@ def main():
     for name in [*sorted({r[0] for r in results}), "ALL"]:
         times = [r[1] for r in results if name in (r[0], "ALL")]
         print(f"{name:14} n={len(times):6} p50={percentile(times, .5):6.0f} p95={percentile(times, .95):6.0f} p99={percentile(times, .99):6.0f} max={max(times):6.0f} ms")
+    people = login()  # Jetons neufs : ils expirent après 5 minutes.
     delays = chat_delivery(people[0], people[1], 100)
     print(f"chat delivery  n={len(delays):6} p50={percentile(delays, .5):6.0f} p95={percentile(delays, .95):6.0f} max={max(delays):6.0f} ms")
 
