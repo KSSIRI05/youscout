@@ -1,0 +1,107 @@
+# Un tag d'image par révision Git ; aucun secret ici : `secretName` est créé hors du chart.
+image:
+  registry: youscout
+  tag: ""          # obligatoire
+  pullPolicy: Never # images chargées dans kind
+secretName: youscout-secrets
+postgresImage: postgres:17.11-alpine
+mongoImage: mongo:7.0
+redisImage: redis:7.4-alpine
+kafkaImage: apache/kafka:4.1.2
+keycloakImage: quay.io/keycloak/keycloak:26.7.3
+# Adresses vues par le navigateur ; l'issuer des jetons en dépend.
+keycloakUrl: http://localhost:8180
+nodePorts: {gateway: 30080, keycloak: 30180}
+# Contenu de infra/keycloak/youscout-realm.json (--set-file realm=...).
+realm: ""
+storage: 1Gi
+jvmOptions: "-XX:MaxRAMPercentage=65"
+
+# Un client par base PostgreSQL : `clients` limite aussi les NetworkPolicy.
+postgres:
+  keycloak-db: {database: keycloak, passwordKey: KEYCLOAK_DB_PASSWORD, clients: [keycloak]}
+  user-db: {database: youscout_user, passwordKey: USER_DB_PASSWORD, clients: [user]}
+  skill-db: {database: youscout_skill, passwordKey: SKILL_DB_PASSWORD, clients: [skill]}
+  social-db: {database: youscout_social, passwordKey: SOCIAL_DB_PASSWORD, clients: [social]}
+  rating-db: {database: youscout_rating, passwordKey: RATING_DB_PASSWORD, clients: [rating]}
+  feed-db: {database: youscout_feed, passwordKey: FEED_DB_PASSWORD, clients: [feed]}
+  notification-db: {database: youscout_notification, passwordKey: NOTIFICATION_DB_PASSWORD, clients: [notification]}
+  analytics-db: {database: youscout_analytics, passwordKey: ANALYTICS_DB_PASSWORD, clients: [analytics]}
+  worker-db: {database: youscout_media_worker, passwordKey: MEDIA_WORKER_DB_PASSWORD, clients: [media-worker]}
+mongo:
+  video-mongo: {clients: [video]}
+  chat-mongo: {clients: [chat]}
+redis:
+  feed-redis: {persistent: true, clients: [feed]}
+  chat-redis: {persistent: false, clients: [chat]}
+topics:
+  video.uploaded.v1: 3
+  video.published.v2: 3
+  video.deleted.v1: 3
+  video.moderation.v1: 3
+  video.processing.results.v1: 3
+  user.relationships.v1: 1
+  interaction.events.v1: 3
+  chat.messages.v1: 3
+
+# ordered: le service publie une outbox ordonnée. Deux relais simultanés (SKIP LOCKED) pourraient inverser deux événements :
+# une seule réplique, remplacée sans chevauchement.
+services:
+  user:
+    ordered: true
+    waitFor: [user-db:5432, keycloak:8080, kafka:9092]
+    env: {USER_DB_URL: "jdbc:postgresql://user-db:5432/youscout_user", USER_DB_USERNAME: youscout_user, KEYCLOAK_ADMIN_URL: "http://keycloak:8080",
+          USER_RELATIONSHIPS_ENABLED: "true", USER_RELATIONSHIPS_TOPIC: user.relationships.v1, ACCOUNT_CLOSURE_PURGE_DELAY: PT6M}
+    secrets: [USER_DB_PASSWORD, USER_ADMIN_CLIENT_SECRET]
+  skill:
+    replicas: 2
+    waitFor: [skill-db:5432, keycloak:8080]
+    env: {SKILL_DB_URL: "jdbc:postgresql://skill-db:5432/youscout_skill", SKILL_DB_USERNAME: youscout_skill}
+    secrets: [SKILL_DB_PASSWORD]
+  video:
+    ordered: true
+    waitFor: [video-mongo:27017, keycloak:8080, kafka:9092]
+    # Sans identité AWS, les uploads répondent 503 ; tout le reste fonctionne.
+    env: {VIDEO_S3_BUCKET: youscout-staging-unset, VIDEO_S3_REGION: us-east-1, VIDEO_OUTBOX_ENABLED: "true",
+          VIDEO_MONGODB_URI: "mongodb://video-mongo:27017/youscout_video?replicaSet=rs0", VIDEO_SKILL_SERVICE_URL: "http://skill:8080",
+          VIDEO_PUBLISHED_TOPIC: video.published.v2, VIDEO_DELETED_TOPIC: video.deleted.v1, VIDEO_MODERATED_TOPIC: video.moderation.v1,
+          VIDEO_DB_URL: "jdbc:postgresql://unused:5432/unused", VIDEO_DB_USERNAME: unused, VIDEO_DB_PASSWORD: ""}
+  feed:
+    ordered: true
+    waitFor: [feed-db:5432, feed-redis:6379, keycloak:8080, kafka:9092]
+    env: {FEED_DB_URL: "jdbc:postgresql://feed-db:5432/youscout_feed", FEED_DB_USERNAME: youscout_feed, REDIS_HOST: feed-redis, REDIS_PORT: "6379"}
+    secrets: [FEED_DB_PASSWORD]
+  social:
+    ordered: true
+    waitFor: [social-db:5432, keycloak:8080, kafka:9092]
+    env: {SOCIAL_DB_URL: "jdbc:postgresql://social-db:5432/youscout_social", SOCIAL_DB_USERNAME: youscout_social,
+          SOCIAL_OUTBOX_ENABLED: "true", SOCIAL_INGESTION_ENABLED: "true"}
+    secrets: [SOCIAL_DB_PASSWORD]
+  rating:
+    replicas: 2
+    waitFor: [rating-db:5432, keycloak:8080]
+    env: {RATING_DB_URL: "jdbc:postgresql://rating-db:5432/youscout_rating", RATING_DB_USERNAME: youscout_rating}
+    secrets: [RATING_DB_PASSWORD]
+  chat:
+    ordered: true
+    waitFor: [chat-mongo:27017, chat-redis:6379, keycloak:8080, kafka:9092]
+    env: {CHAT_MONGODB_URI: "mongodb://chat-mongo:27017/youscout_chat?replicaSet=rs0", REDIS_HOST: chat-redis, REDIS_PORT: "6379", CHAT_OUTBOX_ENABLED: "true"}
+  notification:
+    ordered: true
+    waitFor: [notification-db:5432, keycloak:8080, kafka:9092]
+    env: {NOTIFICATION_DB_URL: "jdbc:postgresql://notification-db:5432/youscout_notification", NOTIFICATION_DB_USERNAME: youscout_notification}
+    secrets: [NOTIFICATION_DB_PASSWORD, NOTIFICATION_DEVICE_KEY]
+  analytics:
+    ordered: true
+    waitFor: [analytics-db:5432, keycloak:8080, kafka:9092]
+    env: {ANALYTICS_DB_URL: "jdbc:postgresql://analytics-db:5432/youscout_analytics", ANALYTICS_DB_USERNAME: youscout_analytics}
+    secrets: [ANALYTICS_DB_PASSWORD]
+  media-worker:
+    ordered: true
+    waitFor: [worker-db:5432, kafka:9092]
+    env: {MEDIA_WORKER_DB_URL: "jdbc:postgresql://worker-db:5432/youscout_media_worker", MEDIA_WORKER_DB_USERNAME: youscout_media_worker, MEDIA_WORKER_INGESTION_ENABLED: "true"}
+    secrets: [MEDIA_WORKER_DB_PASSWORD]
+  gateway:
+    replicas: 2
+    nodePort: gateway
+    waitFor: [keycloak:8080]

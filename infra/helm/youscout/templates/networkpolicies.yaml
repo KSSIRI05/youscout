@@ -1,0 +1,25 @@
+# Chaque base n'accepte que son service propriétaire (et le Job d'initialisation pour Mongo).
+{{- range $kind, $port := dict "postgres" 5432 "mongo" 27017 "redis" 6379 }}
+{{- range $name, $db := index $.Values $kind }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels: {{- include "youscout.labels" (dict "name" $name "root" $) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: {{ $name }}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- range $db.clients }}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: {{ . }}}}
+        {{- end }}
+        {{- if eq $kind "mongo" }}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: {{ $name }}-init}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: {{ $name }}}}
+        {{- end }}
+      ports: [{port: {{ $port }}}]
+{{- end }}
+{{- end }}

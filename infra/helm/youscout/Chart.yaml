@@ -1,0 +1,6 @@
+apiVersion: v2
+name: youscout
+description: YouScout sur un cluster local de staging (kind). Bases et Kafka dans le cluster, sans haute disponibilité.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
