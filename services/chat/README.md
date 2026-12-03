@@ -13,7 +13,7 @@ Le contrat complet est [chat.yaml](../../contracts/openapi/chat.yaml).
 
 ## Règles appliquées
 
-- **Enregistré avant l'accusé** : `accepted` (WebSocket) ou 201 (REST) n'est renvoyé qu'après l'écriture dans MongoDB. « Envoyé » (accepté par le serveur) et « Reçu » (accusé du destinataire) sont deux états distincts ; « Lu » n'est pas encore géré.
+- **Enregistré avant l'accusé** : `accepted` (WebSocket) ou 201 (REST) n'est renvoyé qu'après l'écriture dans MongoDB. « Envoyé » (accepté par le serveur), « Reçu » (accusé du destinataire) et « Lu » (conversation ouverte à l'écran) sont trois états distincts.
 - **Séquence sans trou** : chaque conversation numérote ses messages 1, 2, 3… L'incrément du compteur et l'insertion du message partagent une transaction MongoDB (replica set requis), rejouée en cas de conflit d'écriture.
 - **Déduplication** : l'expéditeur choisit `clientMessageId` ; un index unique `(senderSubject, clientMessageId)` fait qu'un renvoi après coupure renvoie le message d'origine, sans nouvelle livraison. Réutiliser l'identifiant pour un autre contenu donne 409.
 - **Destinataire et blocages** : User confirme que le destinataire a un profil actif (404 sinon, y compris pour un compte désactivé) et qu'aucun blocage n'existe dans un sens ou dans l'autre (403). Ces appels transmettent le jeton de l'expéditeur, avec un délai de 3 secondes ; si User est indisponible, l'envoi est refusé (503). Un renvoi d'un message déjà accepté reste possible après un blocage, l'historique existant reste lisible.

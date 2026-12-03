@@ -33,10 +33,10 @@ Pas de binaire vidéo, jeton d'accès ou mot de passe dans Kafka. Minimiser les 
 | `video.lifecycle.v1` | videoId | Video | Feed, analytics, indexeur, notification |
 | `media.processing.requests.v1` | videoId | Relais outbox Video | Groupe workers FFmpeg |
 | `media.processing.results.v1` | videoId | Workers | Video |
-| `interaction.events.v1` | videoId | Interaction (Social : VideoLiked, CommentAdded) | Notification ; Feed et analytics à venir |
-| `chat.messages.v1` | conversationId | Chat (MessageAccepted, sans texte) | Notification, Analytics |
+| `interaction.events.v1` | videoId | Interaction (Social : VideoLiked, CommentAdded) | Notification, Analytics |
+| `chat.messages.v1` | conversationId | Chat (MessageAccepted, MessageDelivered, sans texte) | Notification, Analytics |
 | `user.events.v1` | userId | User | Feed, Chat, analytics, indexeur |
-| `user.relationships.v1` | clé fixe du flux (MVP, une partition) | User | projection relation Feed/Redis |
+| `user.relationships.v1` | clé fixe du flux (MVP, une partition) | User | Feed (Redis), Notification, Social, Analytics |
 | `rating.events.v1` | videoId | Rating | Feed, analytics |
 | `catalog.events.v1` | skillId ou hashtagId | Skill/Hashtag | Video, Feed, indexeur |
 | `moderation.commands.v1` | targetId | Moderation | Propriétaire ciblé, filtré par type |

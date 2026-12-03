@@ -1,6 +1,6 @@
 # YouScout — Frontend Flutter
 
-Interface en français avec deux modes indépendants : compte connecté au backend et démonstration locale. Le compte connecté utilise Keycloak, les profils publics et abonnements, le catalogue, les uploads vidéo, le fil et les interactions persistées par les API User, Feed et Social. La démo reste locale.
+Interface en français avec deux modes indépendants : compte connecté au backend et démonstration locale. Le compte connecté utilise Keycloak et les API de la Gateway : profils, suivis et blocages, catalogue, vidéos (galerie, ou caméra sur Android/iOS), fil, likes, commentaires, notes, signalements, messagerie instantanée, notifications et fermeture du compte. La démo reste locale.
 
 ## Exécuter sur le web
 

@@ -6,11 +6,14 @@ Cette itération ajoute Java 21, Spring Boot 4.0.8, Spring Cloud 2025.1.3, Keycl
 
 ## Composants réellement implémentés
 
-- `services/video` : Keycloak, préparation idempotente d'uploads S3 et confirmation (`POST /v1/videos/{id}/complete`), avec métadonnées PostgreSQL et propriétaire issu du `sub`. La confirmation émet `VideoUploaded` via l'outbox. La publication d'une vidéo `READY` écrit `VideoPublished` dans la même transaction que son état ; le relais optionnel envoie ces événements à Kafka.
+Social, Rating, Chat, Notification et Analytics ont chacun leur README dans `services/` ; la liste ci-dessous détaille le socle.
+
+
+- `services/video` : préparation idempotente d'uploads S3 et confirmation (`POST /v1/videos/{id}/complete`), avec métadonnées MongoDB (replica set) et propriétaire issu du `sub`. Confirmation, publication, suppression et retrait écrivent leur événement dans la même transaction ; le relais les envoie à Kafka.
 - `services/feed` : consomme `VideoPublished` depuis Kafka, valide le contrat et conserve une projection PostgreSQL avec déduplication durable par `eventId`. `GET /v1/feed?offset=0` sert 20 publications par page aux comptes authentifiés (`user` ou `admin`), sans exposer le propriétaire ou les clés S3. La lecture passe par Video avec des URL présignées de courte durée.
 
-- `services/gateway` : Spring Cloud Gateway WebFlux, route `/v1/users/**`, contrôles JWT, CORS local et identifiant `X-Request-Id` borné et propagé. Aucun appel aux bases.
-- `services/user` : Spring MVC, validation indépendante des JWT, profils personnels persistants via JDBC et migration Flyway `user_profiles`.
+- `services/gateway` : Spring Cloud Gateway WebFlux, routes de tous les services, contrôles JWT et rôles, CORS local et identifiant `X-Request-Id` borné et propagé. Aucun appel aux bases.
+- `services/user` : profils, suivis, blocages, comptes et fermeture de compte, avec outbox Kafka ordonnée.
 - `services/skill` : [catalogue Skill/Hashtag](SKILL_HASHTAG.md), administration des compétences et abonnements personnels.
 - `infra/compose` : processus PostgreSQL isolés par service, Keycloak et applications Java. Les profils `video`, `worker` et `feed` activent les composants événementiels selon le parcours local.
 - `infra/keycloak` : realm `youscout`, rôles `user`/`admin`, client public `youscout-mobile` avec Authorization Code + PKCE S256 obligatoire et audience `youscout-api`.

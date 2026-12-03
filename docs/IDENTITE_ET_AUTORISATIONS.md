@@ -28,7 +28,7 @@ L’environnement local n’a pas de serveur SMTP configuré : vérification d�
 | `PATCH /v1/users/me` | 401 | 403 | Profil personnel | Profil personnel |
 | `GET /v1/users/admin/session` | 401 | 403 | 403 | 200 |
 
-La route admin est un diagnostic sans écriture ni liste d’utilisateurs. Elle prouve le contrôle du rôle ; le produit d’administration reste à développer. Toute autre route non déclarée dans les règles de sécurité est refusée par défaut.
+La route `/v1/users/admin/session` est un diagnostic sans écriture : elle prouve le contrôle du rôle. Les fonctions d'administration (comptes, contenus, signalements, catalogue, tableau de bord) ont leurs propres routes `/admin`, réservées au rôle admin dans la Gateway et dans chaque service. Toute autre route non déclarée dans les règles de sécurité est refusée par défaut.
 
 Gateway et User appliquent chacun cette matrice. Le service Skill/Hashtag vérifie aussi les rôles ; ses lectures/abonnements exigent user ou admin, et `/v1/skills/admin` exige admin. Voir [SKILL_HASHTAG.md](SKILL_HASHTAG.md). Seuls les rôles `user` et `admin` provenant de `realm_access.roles` d’un JWT vérifié deviennent des autorités applicatives. Des en-têtes, des champs du profil, des scopes nommés `admin` ou des rôles client ne confèrent pas ce droit. Un rôle admin ne permet pas de choisir le propriétaire de `/me` : le `sub` reste l’unique sélecteur SQL.
 
