@@ -1,6 +1,6 @@
 # Déploiement cible
 
-Le [socle backend local](BACKEND.md) fournit désormais Compose et les Dockerfiles Gateway/User. La suite de ce document décrit la cible ; aucune ressource cloud n’est créée. Le frontend Flutter est exécutable localement et dispose d’un workflow de vérification GitHub Actions (voir [FRONTEND.md](FRONTEND.md)). Docker pour le packaging, Compose pour le développement et Kubernetes pour la cible retenue. Un cluster local sert à apprendre et tester, pas à prouver la disponibilité de production.
+Livré : Compose pour le développement, un Dockerfile commun à tous les services, le bucket S3 et ses rôles IAM par Terraform, et un chart Helm vérifié sur un cluster local kind ([staging](STAGING.md)). Aucun cluster cloud n'est créé. La suite de ce document décrit la cible : Docker pour le packaging, Compose pour le développement, Kubernetes managé pour le déploiement. Un cluster local sert à tester les manifests et les mises à jour, pas à prouver la disponibilité de production.
 
 ## Environnements
 

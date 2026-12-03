@@ -1,78 +1,66 @@
 # YouScout - Réseau social de talents du football
 
-YouScout est une plateforme de découverte des talents du football. Elle permet de partager des vidéos, de mettre en valeur ses compétences et d'échanger avec la communauté.
+YouScout est une plateforme de découverte des talents du football. Les joueurs y publient des vidéos de leurs gestes, mettent en avant leurs compétences et échangent avec la communauté ; les administrateurs modèrent les contenus et suivent l'activité.
 
-**État réel :** Flutter connecté utilise les profils, le catalogue, l'upload, la lecture privée, le fil paginé et les interactions Social persistées. Le backend comprend User, Skill/Hashtag, Video, Feed, Social, Rating, Chat, Notification, Analytics, Kafka et le worker média. User propage les suivis/blocages via outbox Kafka ; Feed les projette dans Redis et met en cache ses pages. Video utilise désormais MongoDB pour ses documents, métadonnées, traitements et outbox ; Social utilise encore PostgreSQL ; ses écritures vérifient auprès de Video que la vidéo est publiée et auprès de User qu'aucun blocage ne s'applique.
+## État au 3 décembre 2026
 
-## Lancer le socle backend
+**Livré et vérifié sur la pile intégrée** (Docker Compose, bucket S3 réel pour la vidéo) :
+
+- **Joueurs (U01-U22, sauf U02)** : inscription et connexion Keycloak, profils, publication de vidéos depuis la galerie avec description, compétences et hashtags, transcodage FFmpeg, fil, likes, commentaires et réponses, notes par compétence, signalements, suivis et blocages, messagerie instantanée avec états « Envoyé », « Reçu » et « Lu », notifications dans l'application, fermeture du compte (connexion de moins de 5 minutes exigée).
+- **Administration (A01-A06)** : console React (`apps/admin`) avec listes des comptes, vidéos et commentaires, file des signalements, retrait et rétablissement, désactivation de comptes et de hashtags, catalogue des compétences et tableau de bord.
+- **Exploitation** : CI GitHub Actions, sauvegarde et restauration, tests de panne, mesure de charge, staging Kubernetes local (Helm sur kind).
+
+**Reste à faire :**
+
+| Sujet | Bloqué par |
+| --- | --- |
+| Connexion Google/Facebook (U02) | Applications OAuth Google et Meta à créer |
+| Caméra (U06), connexion et lecture sur Android/iOS : code livré, non vérifié | Essais sur appareils réels |
+| Notifications push | Projet Firebase (le code est prêt, désactivé) |
+| Durées de rétention des données et des sauvegardes | Décision produit |
+| Staging cloud, accès et retours des parties prenantes | Choix d'hébergement |
+| Publication des images Docker | Désactivée ([publication](docs/PUBLICATION.md)) |
+
+Le détail par exigence est dans la [validation fonctionnelle](docs/validation/functional-2026-11-22.md), l'avancement dans la [roadmap](docs/ROADMAP.md).
+
+## Architecture
+
+Microservices orientés événements derrière une API Gateway (Spring Cloud Gateway), identité Keycloak (OIDC, PKCE), événements Kafka écrits par outbox transactionnelle, une base par service. Dix services logiques sont livrés au lieu des onze de la cible : la modération reste chez les services propriétaires ([ADR-012](docs/adr/ADR-012-moderation-dans-les-services-proprietaires.md)).
+
+| Service | Rôle | Stockage |
+| --- | --- | --- |
+| `gateway` | Point d'entrée unique, contrôle des jetons et des rôles | — |
+| `user` | Profils, suivis, blocages, comptes, fermeture de compte | PostgreSQL |
+| `skill` | Catalogue des compétences et hashtags | PostgreSQL |
+| `video` | Uploads S3 signés, publication, lecture, retrait | MongoDB (replica set), S3 |
+| `media-worker` | Transcodage FFmpeg et miniatures | PostgreSQL, S3 |
+| `feed` | Fil des publications, projection des suivis et blocages | PostgreSQL, Redis |
+| `social` | Likes, commentaires, signalements, file de modération | PostgreSQL |
+| `rating` | Notes de 1 à 5 par compétence | PostgreSQL |
+| `chat` | Messagerie WebSocket, historique, accusés | MongoDB, Redis |
+| `notification` | Boîte de notifications, appareils, push FCM | PostgreSQL |
+| `analytics` | Activité quotidienne du tableau de bord | PostgreSQL |
+
+Flutter (`apps/mobile`) pour l'application des joueurs, React (`apps/admin`) pour l'administration. Les contrats sont dans `contracts/` (OpenAPI et JSON Schema).
+
+## Lancer la pile locale
+
+Prérequis : Docker, Python 3 ; Java 21 pour les tests Maven (qui utilisent aussi Docker), Node.js 22 pour la console. Depuis la racine :
 
 ```sh
 python infra/compose/init-env.py
-docker compose -f infra/compose/compose.yml up -d --build --wait --wait-timeout 300
+docker compose -f infra/compose/compose.yml -f infra/compose/compose.kafka.yml -f infra/compose/compose.worker.yml --profile video --profile worker --profile feed up -d --build --wait --wait-timeout 900
 python scripts/apply-keycloak.py
 python scripts/smoke-backend.py
 ```
 
-Docker doit être démarré. Le générateur de secrets est exécuté une seule fois. Sur un environnement existant, utiliser `python infra/compose/init-env.py --upgrade` pour ajouter les secrets manquants sans changer les anciens. Lire [le guide backend](docs/BACKEND.md) pour les ports, les tests, Keycloak et les limites, et [le guide Video](services/video/README.md) pour activer le profil Compose Video et l'accès S3 temporaire. Flutter propose aussi un mode connecté pour le profil et le catalogue ; voir [le guide mobile](apps/mobile/README.md).
+`init-env.py` génère une seule fois les secrets dans `infra/compose/.env` (ignoré par Git) ; sur un environnement existant, `--upgrade` ajoute les secrets manquants sans changer les autres. Gateway sur http://localhost:8080, Keycloak sur http://localhost:8180. Sans AWS, tout fonctionne sauf l'upload vidéo ; le parcours avec S3 réel est décrit dans [la démonstration](docs/DEMO.md).
 
-## Architecture retenue
+Une pile réduite (profils et catalogue seulement) démarre avec `docker compose -f infra/compose/compose.yml up -d --build --wait`. Ces commandes ont été exécutées depuis un clone neuf le 29 novembre 2026.
 
-La chaîne [VideoUploaded → outbox → Kafka](docs/VIDEO_OUTBOX.md) est implémentée et activable via `infra/compose/compose.kafka.yml`. Elle conserve les événements en cas de panne du broker et reprend leur publication après redémarrage. Le traitement FFmpeg est disponible via un profil optionnel.
+## Application mobile et console
 
-Le [worker média](services/media-worker/README.md) consomme les uploads dans sa propre base, avec déduplication durable et acquittement après commit. Son [profil de traitement](docs/MEDIA_PROCESSING.md) ajoute les leases, FFmpeg, les miniatures et le retour de résultat. Le service [Feed](services/feed/README.md) consomme `VideoPublished`, stocke une projection indépendante et expose le fil paginé ; Flutter permet de parcourir les publications et de lire celles-ci via des URL signées temporaires. La [lecture privée dans Flutter](docs/PRIVATE_PLAYBACK.md) est intégrée.
-
-Microservices orientés événements derrière une API Gateway, avec Flutter pour le mobile, Kafka pour les événements, S3/CDN pour les médias et Kubernetes pour l'orchestration. La cible comporte 11 services logiques, dont Auth fourni par Keycloak, plus des workers FFmpeg. Le MVP commence avec Auth, User, Video, Feed, Interaction et Skill/Hashtag, sans fusionner leurs responsabilités.
-
-Le backend recommandé est Java / Spring Boot ; l'admin utilise React. PostgreSQL, MongoDB et Redis répondent à des usages différents et restent sous la responsabilité exclusive de chaque service. OpenSearch et le multi-région arrivent après le socle.
-
-Pour démarrer le fil local avec Redis et Kafka, ajouter les deux fichiers Compose et le profil Feed :
-
-```sh
-docker compose -f infra/compose/compose.yml -f infra/compose/compose.kafka.yml --profile feed up -d --build --wait --wait-timeout 300
-```
-
-Pile complète sans AWS (vidéo, worker, fil, notifications, analytics) :
-
-```sh
-docker compose -f infra/compose/compose.yml -f infra/compose/compose.kafka.yml -f infra/compose/compose.worker.yml --profile video --profile worker --profile feed up -d --build --wait --wait-timeout 900
-```
-
-Les commandes de lancement du backend ci-dessus, celles de vérification de Flutter et de la console ont été exécutées depuis un clone neuf le 29 novembre 2026 (Windows 11, Docker 28.5.1, cache d'images Docker déjà rempli).
-
-User applique alors ses migrations d'outbox et de verrouillage des relations ; Feed reste non prêt jusqu'au rattrapage initial et à l'activation de son consommateur Kafka.
-
-## Lire la documentation
-
-| Document | Contenu |
-| --- | --- |
-| [Compétences et hashtags](docs/SKILL_HASHTAG.md) | Catalogue, administration des compétences et abonnements personnels |
-| [Identité et droits](docs/IDENTITE_ET_AUTORISATIONS.md) | Inscription Keycloak, PKCE, rôles user/admin et sessions |
-| [Backend local](docs/BACKEND.md) | Lancement du socle, JWT, migration et vérifications |
-| [Projet](docs/PROJECT.md) | Vision produit, périmètre et questions ouvertes |
-| [Vidéo et S3](services/video/README.md) | Uploads signés, confirmation, persistance et configuration AWS locale |
-| [Feed](services/feed/README.md) | Consommation de `VideoPublished`, inbox dédupliquée et projection PostgreSQL |
-| [Notification](services/notification/README.md) | Boîte de notifications, événements consommés, appareils et push FCM |
-| [Analytics](services/analytics/README.md) | Activité quotidienne du tableau de bord d'administration |
-| [Exigences](docs/REQUIREMENTS.md) | Tous les besoins et leur service responsable |
-| [Caractéristiques](docs/QUALITY_ATTRIBUTES.md) | Exigences explicites, déductions et priorités |
-| [Architecture](docs/ARCHITECTURE.md) | Comparaison des styles et diagramme de la cible |
-| [Explication pas à pas](docs/EXPLICATION_ARCHITECTURE.md) | Comprendre chaque composant avec des exemples |
-| [Outils et alternatives](docs/OUTILS_ET_ALTERNATIVES.md) | Choix recommandés, alternatives et compromis |
-| [Services et données](docs/SERVICES.md) | Frontières et propriété des données |
-| [Contrats et événements](docs/CONTRATS_ET_EVENEMENTS.md) | API, Kafka, outbox et reprise |
-| [Sécurité et modération](docs/SECURITE_ET_MODERATION.md) | Authentification, blocage, retrait et fermeture de compte |
-| [Roadmap](docs/ROADMAP.md) | MVP, phases suivantes et critères de démonstration |
-| [Déploiement](docs/DEPLOYMENT.md) | Compose, Kubernetes et cible cloud |
-| [Publication des images](docs/PUBLICATION.md) | Registre GHCR désactivé, activation privée |
-| [Staging Kubernetes](docs/STAGING.md) | Chart Helm, cluster local kind, mises à jour et retour arrière |
-| [Sauvegarde et reprise](docs/SAUVEGARDE.md) | Sauvegarder, restaurer, reconstruire Feed et vérifier la résilience |
-| [Démonstration](docs/DEMO.md) | Parcours complet du MVP sur la pile locale avec S3 réel |
-| [ADRs](docs/adr/README.md) | Douze décisions retenues (ADR-001 à ADR-012), dont la stack de référence |
-| [Contribution](CONTRIBUTING.md) | Organisation et vérifications |
-
-## Lancer le projet
-
-Le frontend utilise Flutter **3.47.7** / Dart **3.13.5** (version de validation et de CI).
+Flutter **3.47.7** / Dart **3.13.5** (version de la CI) :
 
 ```sh
 cd apps/mobile
@@ -80,20 +68,62 @@ flutter pub get
 flutter run -d web-server --web-port 7357
 ```
 
-Ouvrir ensuite l’adresse affichée dans le navigateur. Les cibles Android et iOS sont générées mais nécessitent leurs SDK et une validation sur appareil.
+L'application a deux modes : **connecté** (Keycloak et la pile ci-dessus) et **démo** (données en mémoire, rien n'est envoyé). Les builds Android et iOS sont générés mais pas encore validés sur appareil. Voir [le guide mobile](apps/mobile/README.md).
+
+Console d'administration, sur http://localhost:7358 (un compte avec le rôle `admin` est nécessaire) :
 
 ```sh
-flutter analyze
-flutter test
-flutter build web --release
+cd apps/admin
+npm ci
+npm run dev
 ```
 
-L'application a deux modes. Le **mode démo** couvre le fil, la découverte, les profils, les interactions, la publication et les messages en mémoire : les données disparaissent au rechargement et rien n'est envoyé à un serveur. Le **mode connecté** utilise Keycloak et le backend décrit plus haut : profils, catalogue, upload S3, traitement, lecture privée, fil, likes, commentaires avec réponses, notes, messagerie instantanée et notifications dans l'application. Voir [le guide mobile](apps/mobile/README.md) et [l’état du frontend](docs/FRONTEND.md).
+## Vérifier
 
-La [maquette Figma](https://www.figma.com/design/SZIskR01SeNgOsSrAwiB9p) guide les couleurs, composants et parcours.
+| Commande | Vérifie |
+| --- | --- |
+| `./mvnw verify` | Tests Java des services, avec PostgreSQL, MongoDB, Redis et Kafka réels (Testcontainers) |
+| `flutter analyze && flutter test` (dans `apps/mobile`) | Application mobile |
+| `npm run typecheck && npm test` (dans `apps/admin`) | Console d'administration |
+| `python scripts/smoke-*.py` | Parcours sur la pile démarrée, comme en CI |
+| `python scripts/demo-e2e.py`, `smoke-social-video.py` | Parcours vidéo avec S3 réel ([démonstration](docs/DEMO.md)) |
+| `scripts/smoke-resilience.py`, `load-test.py`, `smoke-staging.py` | Pannes et restauration, charge, staging : sur un projet jetable ou le cluster kind uniquement |
 
-Arborescence actuelle : `apps/mobile/`, `apps/admin/`, `services/gateway/`, `services/user/`, `services/skill/`, `services/video/`, `services/feed/`, `services/media-worker/`, `infra/`, `contracts/`, `scripts/`, `docs/` et les workflows mobile/backend/admin. `apps/admin/` contient la console React d'administration du catalogue (A05) ; voir [son guide](apps/admin/README.md).
+La CI exécute les tests Java et les smoke tests de la pile à chaque modification du backend, et les vérifications Flutter et console à chaque modification de leur dossier.
 
-## Livraison du produit
+## Documentation
 
-Chaque livraison doit fournir le code source, les décisions d'architecture, des instructions de lancement vérifiées et les résultats des tests. La roadmap distingue le MVP, les fonctionnalités suivantes et la préparation du lancement public.
+| Document | Contenu |
+| --- | --- |
+| [Projet](docs/PROJECT.md) et [exigences](docs/REQUIREMENTS.md) | Vision, périmètre, exigences U01-U22 et A01-A06 |
+| [Roadmap](docs/ROADMAP.md) | Avancement vérifié, phase par phase |
+| [Validation fonctionnelle](docs/validation/functional-2026-11-22.md) | Résultat de chaque exigence sur la pile intégrée |
+| [Architecture](docs/ARCHITECTURE.md) et [explication pas à pas](docs/EXPLICATION_ARCHITECTURE.md) | Style retenu, diagramme et composants |
+| [État de l'implémentation](docs/ETAT_IMPLEMENTATION_ARCHITECTURE.md) | Écarts entre la cible et le code |
+| [Services et données](docs/SERVICES.md) | Frontières et propriété des données |
+| [Contrats et événements](docs/CONTRATS_ET_EVENEMENTS.md) | API, Kafka, outbox et reprise |
+| [Identité et droits](docs/IDENTITE_ET_AUTORISATIONS.md) | Keycloak, PKCE, rôles et sessions |
+| [Sécurité et modération](docs/SECURITE_ET_MODERATION.md) | Blocage, retrait, fermeture de compte |
+| [Caractéristiques](docs/QUALITY_ATTRIBUTES.md) et [mesure de charge](docs/validation/charge-2026-11-30.md) | Priorités de qualité et résultats mesurés |
+| [Backend local](docs/BACKEND.md) et [lire le backend](docs/LECTURE_BACKEND.md) | Lancement, ports, tests et code commenté |
+| [Frontend](docs/FRONTEND.md) | État de l'application Flutter |
+| [Démonstration](docs/DEMO.md) | Parcours complet avec S3 réel |
+| [Sauvegarde et reprise](docs/SAUVEGARDE.md) | Sauvegarder, restaurer, reconstruire Feed, tests de panne |
+| [Staging Kubernetes](docs/STAGING.md) | Chart Helm, cluster kind, mises à jour et retour arrière |
+| [Déploiement](docs/DEPLOYMENT.md) et [publication des images](docs/PUBLICATION.md) | Cible cloud, registre d'images désactivé |
+| [Outils et alternatives](docs/OUTILS_ET_ALTERNATIVES.md) et [ADR](docs/adr/README.md) | Choix techniques ; douze décisions (ADR-001 à ADR-012) |
+| [Contribution](CONTRIBUTING.md) | Organisation et vérifications |
+
+Chaque service a son propre README dans `services/<service>/`. La [maquette Figma](https://www.figma.com/design/SZIskR01SeNgOsSrAwiB9p) guide les couleurs, composants et parcours.
+
+## Arborescence
+
+```
+apps/mobile      application Flutter des joueurs
+apps/admin       console React d'administration
+services/        gateway et dix services Spring Boot (dont media-worker)
+contracts/       contrats OpenAPI et événements JSON Schema
+infra/           Compose, Dockerfiles, Keycloak, chart Helm, Terraform (S3), IAM
+scripts/         initialisation, smoke tests, démonstration, sauvegarde, charge
+docs/            documentation, ADR et comptes rendus de validation
+```
