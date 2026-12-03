@@ -63,6 +63,7 @@ User applique alors ses migrations d'outbox et de verrouillage des relations ; F
 | [Sécurité et modération](docs/SECURITE_ET_MODERATION.md) | Authentification, blocage, retrait et fermeture de compte |
 | [Roadmap](docs/ROADMAP.md) | MVP, phases suivantes et critères de démonstration |
 | [Déploiement](docs/DEPLOYMENT.md) | Compose, Kubernetes et cible cloud |
+| [Publication des images](docs/PUBLICATION.md) | Registre GHCR désactivé, activation privée |
 | [Staging Kubernetes](docs/STAGING.md) | Chart Helm, cluster local kind, mises à jour et retour arrière |
 | [Sauvegarde et reprise](docs/SAUVEGARDE.md) | Sauvegarder, restaurer, reconstruire Feed et vérifier la résilience |
 | [Démonstration](docs/DEMO.md) | Parcours complet du MVP sur la pile locale avec S3 réel |
